@@ -1,4 +1,4 @@
-import { document, escapeHtml, fieldError, hidden } from './document.js';
+import { document, escapeHtml, fieldError, hidden, invalidField } from './document.js';
 import { authShell, brandMark } from './layout.js';
 
 const CONTROLLER_ERROR_MESSAGES = new Map([
@@ -9,12 +9,14 @@ const CONTROLLER_ERROR_MESSAGES = new Map([
   ['EXIT_DIRECTORY_REQUIRED', 'Configure the Tailscale API credential to load the exit-node directory'],
   ['EXIT_DIRECTORY_UNAVAILABLE', 'The exit-node directory is unavailable; check the Tailscale API credential and network access'],
   ['RATE_LIMITED', 'Too many changes in a short time; try again later'],
+  ['CSRF_STALE', 'This page was out of date; reload it and try again'],
+  ['BUSY', 'The gateway is busy applying other changes; try again in a moment'],
 ]);
 
-export function renderLoginPage({ csrf, error = false, missingSecret = false } = {}) {
+export function renderLoginPage({ csrf, error = false, expired = false, missingSecret = false } = {}) {
   const notice = error
     ? '<p class="alert" role="alert">Sign-in failed. Check the administrator secret and try again.</p>'
-    : '';
+    : expired ? '<p class="alert" role="alert">This sign-in page had expired. Please sign in again.</p>' : '';
   return document('Administrator sign in · VPN Gateway Admin', authShell(`
 <section class="card auth-card" aria-labelledby="login-title">
 <h1 id="login-title" class="brand">${brandMark(28)}<span>VPN Gateway</span></h1>
@@ -22,7 +24,7 @@ ${notice}
 <form method="post" action="/login" novalidate>
 ${hidden('csrf', csrf)}
 <label class="field"><span>Administrator secret</span>
-<input name="secret" type="password" required maxlength="4096" autocomplete="current-password" autofocus placeholder="Administrator secret" aria-describedby="secret-error"${missingSecret ? ' aria-invalid="true"' : ''}>
+<input name="secret" type="password" required maxlength="4096" autocomplete="current-password" autofocus placeholder="Administrator secret"${invalidField(`secret-error`, missingSecret)}>
 ${fieldError('secret-error', 'Enter the administrator secret.')}
 </label>
 <button type="submit" class="btn btn-primary btn-block">Sign in</button>

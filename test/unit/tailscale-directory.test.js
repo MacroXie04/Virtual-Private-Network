@@ -102,3 +102,17 @@ test('exit-node failures are sanitized and selection uses only returned device I
   assert.equal(selected.address, '100.64.0.1');
   assert.throws(() => selectExitNode([], 'attacker-value'), /not an approved exit node/);
 });
+
+test('approved exit nodes late in a large tailnet are still discovered', async () => {
+  const filler = Array.from({ length: 600 }, (_, index) => ({
+    id: `node-${index}`, hostname: `laptop-${index}`, authorized: true, addresses: ['100.64.1.1'],
+  }));
+  const exit = {
+    id: 'node-exit', hostname: 'late-exit', authorized: true, addresses: ['100.64.0.9'],
+    advertisedRoutes: ['0.0.0.0/0'], enabledRoutes: ['0.0.0.0/0'],
+  };
+  const nodes = await fetchExitNodes('secret-api-key', {
+    fetchImpl: async () => response({ devices: [...filler, exit] }),
+  });
+  assert.deepEqual(nodes, [{ deviceId: 'node-exit', name: 'late-exit', ipv4: '100.64.0.9', ipv6: null }]);
+});

@@ -79,12 +79,12 @@ test('end users sign in by display name and see only their own connection detail
   await rejects(controller.dispatch(request('x2', 'admin.snapshot', { sessionId: session.sessionId })), 'UNAUTHORIZED', 401);
   await rejects(controller.dispatch(request('x3', 'user.create', {
     sessionId: session.sessionId, csrf: session.csrf, expectedRevision: 1, displayName: 'Mallory',
-  })), 'FORBIDDEN', 403);
+  })), 'UNAUTHORIZED', 401);
   await rejects(controller.dispatch(request('x4', 'account.check', { sessionId: admin.sessionId })), 'UNAUTHORIZED', 401);
   await rejects(controller.dispatch(request('x5', 'account.snapshot', { sessionId: admin.sessionId })), 'UNAUTHORIZED', 401);
   await rejects(controller.dispatch(request('x6', 'account.rotateToken', {
     sessionId: admin.sessionId, csrf: admin.csrf,
-  })), 'FORBIDDEN', 403);
+  })), 'UNAUTHORIZED', 401);
   await rejects(controller.dispatch(request('x7', 'account.check', { sessionId: created.rawToken })), 'UNAUTHORIZED', 401);
   await rejects(controller.dispatch(request('x8', 'account.login', {
     displayName: 'Alice', password: created.rawPassword, userId: created.user.id,
@@ -181,7 +181,9 @@ test('token rotation and password changes are self-scoped and never restart the 
   // CSRF rotated on commit: the old value is refused, the new one accepted.
   await rejects(controller.dispatch(request('stale-csrf', 'account.rotateToken', {
     sessionId: phone.sessionId, csrf: phone.csrf,
-  })), 'FORBIDDEN', 403);
+  })), 'CSRF_STALE', 409);
+  // A stale page keeps its session.
+  assert.deepEqual(await controller.dispatch(request('still-signed-in', 'account.check', { sessionId: phone.sessionId })), {});
 
   await rejects(controller.dispatch(request('wrong-current', 'account.changePassword', {
     sessionId: phone.sessionId, csrf: rotated.csrf, currentPassword: 'not-the-password', newPassword: 'a-brand-new-password',
@@ -280,6 +282,47 @@ test('administrator resets, disabling, revocation and UUID rotation end portal s
   await rejects(controller.dispatch(request('reset-unknown', 'user.resetPassword', {
     sessionId: admin.sessionId, csrf: revoked.csrf, expectedRevision: 8, userId: 'nobody-here',
   })), 'USER_NOT_FOUND', 404);
+});
+
+test('a sign-in verified before a reset or disable commits receives no session', async () => {
+  const { controller } = await fixture();
+  await controller.recover();
+  controller.loginFailureDelayMs = 1;
+  const admin = await administrator(controller);
+  const alice = await createUser(controller, admin, 'Alice', 0);
+  const verify = controller.verifyPassword;
+  // Hold the derivation open so the administrator change commits in between.
+  async function raceSignIn(id, change) {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let entered;
+    const started = new Promise((resolve) => { entered = resolve; });
+    controller.verifyPassword = async (...args) => {
+      const verified = await verify(...args);
+      entered();
+      await gate;
+      return verified;
+    };
+    const pending = signIn(controller, 'Alice', alice.rawPassword, id);
+    await started;
+    const result = await change();
+    release();
+    controller.verifyPassword = verify;
+    await rejects(pending, 'UNAUTHORIZED', 401);
+    return result;
+  }
+
+  const reset = await raceSignIn('race-reset', () => controller.dispatch(request('reset', 'user.resetPassword', {
+    sessionId: admin.sessionId, csrf: alice.csrf, expectedRevision: 1, userId: alice.user.id,
+  })));
+  assert.equal(controller.accountSessions.sessions.size, 0);
+  await rejects(signIn(controller, 'Alice', alice.rawPassword, 'stale'), 'UNAUTHORIZED', 401);
+  alice.rawPassword = reset.rawPassword;
+
+  await raceSignIn('race-disable', () => controller.dispatch(request('disable', 'user.setStatus', {
+    sessionId: admin.sessionId, csrf: reset.csrf, expectedRevision: 2, userId: alice.user.id, status: 'disabled',
+  })));
+  assert.equal(controller.accountSessions.sessions.size, 0);
 });
 
 test('account mutations respect readiness and roll back without touching sessions', async () => {
@@ -393,6 +436,25 @@ test('the sign-in failure delay never holds the shared login tail', async () => 
   const error = await failing;
   assert.equal(error.code, 'UNAUTHORIZED');
   assert.equal(settled, true);
+});
+
+test('portal changes the gateway fails to apply are not charged to the user', async () => {
+  const { controller, runtime } = await fixture();
+  await controller.recover();
+  controller.loginFailureDelayMs = 1;
+  const admin = await administrator(controller);
+  const alice = await createUser(controller, admin, 'Alice', 0);
+  const session = await signIn(controller, 'Alice', alice.rawPassword);
+  for (let attempt = 0; attempt <= ACCOUNT_MUTATION_BUDGET.limit; attempt += 1) {
+    runtime.failNextProbe = true;
+    await rejects(controller.dispatch(request(`failing-${attempt}`, 'account.rotateToken', {
+      sessionId: session.sessionId, csrf: session.csrf,
+    })), 'ROLLED_BACK', 503);
+  }
+  const rotated = await controller.dispatch(request('after-failures', 'account.rotateToken', {
+    sessionId: session.sessionId, csrf: session.csrf,
+  }));
+  assert.ok(rotated.rawToken);
 });
 
 test('portal changes are budgeted per user across sessions and users hold at most eight sessions', async () => {

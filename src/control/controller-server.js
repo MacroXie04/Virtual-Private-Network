@@ -5,12 +5,17 @@ async function main() {
   const app = await createControllerApplication();
   let closing = false;
   const stop = () => {
-    if (closing) return;
+    if (closing) {
+      // Repeated signals must not fall through to Node's default handler and
+      // kill the process in the middle of draining a transaction.
+      process.stderr.write('VPN gateway controller is already shutting down.\n');
+      return;
+    }
     closing = true;
     void app.close(0).finally(() => { process.exitCode = app.exitCode; });
   };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
   await app.start();
 }
 

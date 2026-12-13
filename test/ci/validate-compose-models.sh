@@ -19,6 +19,7 @@ jq --exit-status --arg workspace "$GITHUB_WORKSPACE" '
   and (.services["vpn-gateway"] | keys | sort) == ([
     "build", "cap_add", "cap_drop", "command", "entrypoint",
     "environment", "healthcheck", "image", "init", "logging",
+    "mem_limit", "memswap_limit",
     "networks", "pids_limit", "read_only", "restart",
     "security_opt", "stop_grace_period", "tmpfs", "user",
     "volumes"
@@ -26,6 +27,7 @@ jq --exit-status --arg workspace "$GITHUB_WORKSPACE" '
   and (.services.cloudflared | keys | sort) == ([
     "build", "cap_add", "cap_drop", "command", "depends_on",
     "entrypoint", "healthcheck", "image", "logging",
+    "mem_limit", "memswap_limit",
     "network_mode", "pids_limit", "read_only", "restart",
     "security_opt", "stop_grace_period", "tmpfs", "user",
     "volumes"
@@ -75,6 +77,8 @@ jq --exit-status --arg workspace "$GITHUB_WORKSPACE" '
   and .services["vpn-gateway"].networks == {"default": null}
   and .services["vpn-gateway"].init == true
   and .services["vpn-gateway"].pids_limit == 128
+  and (.services["vpn-gateway"].mem_limit | tonumber) == 2147483648
+  and .services["vpn-gateway"].memswap_limit == .services["vpn-gateway"].mem_limit
   and .services["vpn-gateway"].restart == "unless-stopped"
   and .services["vpn-gateway"].stop_grace_period == "5m30s"
   and .services["vpn-gateway"].tmpfs == [
@@ -103,6 +107,8 @@ jq --exit-status --arg workspace "$GITHUB_WORKSPACE" '
     "dockerfile": "deploy/docker/cloudflared.Dockerfile"
   }
   and .services.cloudflared.pids_limit == 64
+  and (.services.cloudflared.mem_limit | tonumber) == 536870912
+  and .services.cloudflared.memswap_limit == .services.cloudflared.mem_limit
   and .services.cloudflared.restart == "unless-stopped"
   and .services.cloudflared.stop_grace_period == "45s"
   and .services.cloudflared.depends_on == {

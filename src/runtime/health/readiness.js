@@ -31,7 +31,7 @@ export async function waitForDataPath(health, {
       // multiply the controller's bounded transaction or watchdog timeout.
       const profiles = health.profiles ?? [{ username: health.username, password: health.password }];
       if (!Array.isArray(profiles) || profiles.length < 1 || profiles.length > 16) {
-        throw new Error('invalid health profiles');
+        throw new TypeError('invalid health profiles');
       }
       const results = await Promise.allSettled(profiles.map((profile) => probe({
         proxyHost: health.listenHost ?? '127.0.0.1',
@@ -42,9 +42,14 @@ export async function waitForDataPath(health, {
         targetPort: health.targetPort,
         timeoutMs: Math.min(attemptTimeoutMs, Math.max(1, deadline - now())),
       })));
+      const invalid = results.find((result) => result.status === 'rejected' && result.reason instanceof TypeError);
+      if (invalid) throw invalid.reason;
       if (results.some((result) => result.status === 'rejected')) throw new Error('an exit is unavailable');
       return true;
     } catch (error) {
+      // Invalid probe input can never succeed; fail now instead of holding
+      // maintenance for the whole deadline. Only network outcomes are retried.
+      if (error instanceof TypeError) throw error;
       lastError = error;
       if (now() >= deadline) break;
       await wait(Math.min(intervalMs, Math.max(1, deadline - now())));

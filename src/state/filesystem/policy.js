@@ -24,6 +24,13 @@ export const REVISION_FILES = Object.freeze([
   'state.json',
   'subscription-view.json',
 ]);
+/** Per-file read limits; writes enforce the same ones so a commit is always readable. */
+export const REVISION_FILE_MAX_BYTES = Object.freeze({
+  'manifest.json': 64 * 1024,
+  'sing-box.json': 4 * 1024 * 1024,
+  'state.json': 1024 * 1024,
+  'subscription-view.json': 1024 * 1024,
+});
 export const DEFAULT_MAX_REVISIONS = 32;
 export const DEFAULT_MAX_REVISION_BYTES = 64 * 1024 * 1024;
 export const STAGING_STALE_MS = 10 * 60 * 1000;

@@ -171,6 +171,34 @@ test('supervised restart never spawns a replacement before the old child exits',
   assert.equal(children.length, 2);
 });
 
+test('a child that survives SIGKILL still reports its eventual exit', async () => {
+  const children = [];
+  const spawn = () => {
+    const child = new EventEmitter();
+    child.exitCode = null;
+    child.signalCode = null;
+    child.kill = () => true;
+    children.push(child);
+    return child;
+  };
+  const unexpected = [];
+  const runtime = new SupervisedSingBoxRuntime({
+    configPath: '/data/runtime/sing-box.json',
+    health: {},
+    spawn,
+    probe: async () => true,
+    onUnexpectedExit: (error) => unexpected.push(error.message),
+    stopTimeoutMs: 1,
+    killTimeoutMs: 1,
+  });
+  await runtime.start();
+  await assert.rejects(runtime.restart(), /did not exit after SIGKILL/u);
+  assert.equal(children.length, 1);
+  children[0].exitCode = 137;
+  children[0].emit('exit', 137, null);
+  assert.deepEqual(unexpected, ['sing-box exited unexpectedly (137)']);
+});
+
 test('systemd adapter uses only the fixed unit', async () => {
   const calls = [];
   const runtime = new SystemdSingBoxRuntime({
@@ -185,4 +213,16 @@ test('systemd adapter uses only the fixed unit', async () => {
   assert.deepEqual(calls[0].args, ['--no-ask-password', 'restart', 'vpn-gateway-sing-box.service']);
   assert.equal(calls[0].options.timeout, 45_000);
   assert.deepEqual(calls[1].args, ['is-active', '--quiet', 'vpn-gateway-sing-box.service']);
+});
+
+test('readiness fails at once on invalid probe input instead of retrying until the deadline', async () => {
+  let attempts = 0;
+  let waits = 0;
+  await assert.rejects(waitForDataPath({ websocket: {} }, {
+    websocketProbe: () => { attempts += 1; throw new TypeError('WebSocket probe must use IPv4 loopback'); },
+    wait: async () => { waits += 1; },
+    timeoutMs: 60_000,
+  }), TypeError);
+  assert.equal(attempts, 1);
+  assert.equal(waits, 0);
 });

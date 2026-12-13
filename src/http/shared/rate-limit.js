@@ -17,6 +17,17 @@ export class FixedWindowRateLimiter {
     this.overflow = { count: 0, resetAt: 0 };
   }
 
+  /** Whether a key that already holds an entry has spent its window; never inserts or counts. */
+  peek(key) {
+    const now = this.now();
+    const entry = this.entries.get(typeof key === 'string' && key ? key : 'unknown');
+    if (!entry || now >= entry.resetAt) return { allowed: true, retryAfter: 1 };
+    return {
+      allowed: entry.count < this.limit,
+      retryAfter: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+
   take(key) {
     const now = this.now();
     const normalized = typeof key === 'string' && key ? key : 'unknown';

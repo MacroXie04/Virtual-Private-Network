@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -33,7 +33,8 @@ test('usage folds counter deltas, detects restarts and persists per-user totals'
   assert.deepEqual(tracker.forUser('alice'), { uplinkBytes: 150, downlinkBytes: 50, updatedAt: clock.at });
 
   // A restart the controller knows about: counters begin again from zero.
-  tracker.markRestarted();
+  await tracker.markRestarted();
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).counters, {});
   counters = [counter('alice', 'uplink', 20), counter('alice', 'downlink', 5)];
   await tracker.sample();
   assert.deepEqual(tracker.forUser('alice'), { uplinkBytes: 170, downlinkBytes: 55, updatedAt: clock.at });
@@ -93,4 +94,66 @@ test('usage tracker rejects corrupt files and invalid construction', async (t) =
   await assert.rejects(new UsageTracker({ path: file, query: async () => [] }).load(), /unsupported usage file/u);
   assert.throws(() => new UsageTracker({ path: 'relative.json' }), TypeError);
   assert.throws(() => new UsageTracker({ path: file, query: 'nope' }), TypeError);
+});
+
+test('an unreadable usage file is preserved instead of being overwritten by empty totals', async (t) => {
+  const file = await scratch(t);
+  const history = '{"schemaVersion":1,"users":{"alice":{"uplinkBytes":7,"downlinkBytes":9,"updatedAt":"2026-01-01T00:00:00.000Z"}},"counters":{}}\n';
+  // Valid content with a mode a careless restore might leave behind.
+  await writeFile(file, history, { mode: 0o644 });
+  await chmod(file, 0o644);
+  const clock = () => new Date('2026-09-11T01:02:03.456Z');
+  const tracker = new UsageTracker({ path: file, query: async () => [counter('bob', 'uplink', 5)], now: clock });
+  await assert.rejects(tracker.load());
+  const directory = path.dirname(file);
+  assert.deepEqual((await readdir(directory)).sort(), ['usage.json.rejected-20260911T010203456Z']);
+  assert.equal(await readFile(path.join(directory, 'usage.json.rejected-20260911T010203456Z'), 'utf8'), history);
+
+  assert.equal(await tracker.sample(), true);
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(file, 'utf8')).users), ['bob']);
+  assert.equal(await readFile(path.join(directory, 'usage.json.rejected-20260911T010203456Z'), 'utf8'), history);
+});
+
+test('usage persistence stops when an unreadable file cannot be moved aside', { skip: process.getuid?.() === 0 }, async (t) => {
+  const file = await scratch(t);
+  const directory = path.dirname(file);
+  const history = '{"schemaVersion":2,"users":{},"counters":{}}\n';
+  await writeFile(file, history, { mode: 0o600 });
+  await chmod(directory, 0o500);
+  t.after(() => chmod(directory, 0o700).catch(() => {}));
+  const tracker = new UsageTracker({ path: file, query: async () => [counter('bob', 'uplink', 5)] });
+  await assert.rejects(tracker.load(), /unsupported usage file/u);
+  await chmod(directory, 0o700);
+  assert.equal(await tracker.sample(), true);
+  assert.equal(await readFile(file, 'utf8'), history);
+  assert.deepEqual(await readdir(directory), ['usage.json']);
+});
+
+test('usage forgets users that left state and never writes an unloadable history', async (t) => {
+  const file = await scratch(t);
+  let known = new Set(['alice', 'bob']);
+  let counters = [counter('alice', 'uplink', 10), counter('bob', 'uplink', 20)];
+  const tracker = new UsageTracker({ path: file, query: async () => counters, knownUsers: async () => known });
+  await tracker.sample();
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(file, 'utf8')).users).sort(), ['alice', 'bob']);
+  known = new Set(['alice']);
+  counters = [counter('alice', 'uplink', 10)];
+  await tracker.sample();
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(file, 'utf8')).users), ['alice']);
+  assert.equal(tracker.forUser('bob'), null);
+
+  // A failing lookup prunes nothing.
+  const lenient = new UsageTracker({ path: file, query: async () => [], knownUsers: async () => { throw new Error('state unavailable'); } });
+  await lenient.load();
+  assert.equal(await lenient.prune(), false);
+  assert.ok(lenient.forUser('alice'));
+
+  const huge = new UsageTracker({ path: file, query: async () => [] });
+  await huge.load();
+  for (let index = 0; index < 40_000; index += 1) {
+    huge.users.set(`user-${index}-${'x'.repeat(40)}`, { uplinkBytes: 1, downlinkBytes: 1, updatedAt: '2026-01-01T00:00:00.000Z' });
+  }
+  const before = await readFile(file, 'utf8');
+  await assert.rejects(huge.persist(), /exceeds its size limit/u);
+  assert.equal(await readFile(file, 'utf8'), before);
 });

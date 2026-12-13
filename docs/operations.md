@@ -13,7 +13,7 @@ If `/var/lib/vpn-gateway/admin-secret` exists after first initialization, retrie
 - `/s/TOKEN/sing-box`
 - `/s/TOKEN/clash`
 
-Each user row on the **Users** page offers **Rename user**; display names must stay unique among non-revoked users and only affect subscriptions and links, so renaming does not restart the gateway. The row also shows lifetime **Usage**: bytes uploaded and downloaded through the gateway by that user across every exit, sampled from sing-box's loopback stats API every 30 seconds, before each data-plane restart and at shutdown, and persisted in `usage.json` beside the revisions. Traffic in the final interval before an unclean stop is not counted.
+Each user row on the **Users** page offers **Rename user**; display names must stay unique among non-revoked users and only affect subscriptions and links, so renaming does not restart the gateway. The row also shows lifetime **Usage**: bytes uploaded and downloaded through the gateway by that user across every exit, sampled from sing-box's loopback stats API every 30 seconds, before each data-plane restart and at shutdown, and persisted in `usage.json` beside the revisions. Traffic in the final interval before an unclean stop is not counted. If `usage.json` cannot be loaded at startup (for example after a restore changed its mode from `0600` or its ownership), the controller keeps it as `usage.json.rejected-<timestamp>` and starts new totals; fix the file and move it back while the gateway is stopped to restore the history.
 
 Import a subscription URL to receive all published exits. Plain and Base64 subscriptions contain one VLESS profile per exit; sing-box subscriptions include a selector and Clash subscriptions include a `select` group. The administrator's single-link export continues to use the default exit. A user's subscription token stays the same when exits change, while each exit profile has its own connection UUID.
 
@@ -67,6 +67,40 @@ The bare installer records service state, deployment files, the complete protect
 The administrator dashboard moved from `/` to `/overview`, and `/` is now the public home page; update bookmarks. If the Cloudflare Access bypass for the user portal was created as `/account/*`, change its path to `/account` as the deployment guide now describes, or a completed portal sign-in lands on the administrator Access prompt.
 
 This release supports fresh installations and upgrades of the current schema-v3 WebSocket gateway. Older configuration formats are unsupported and are never converted automatically. Use a separate, empty data directory or Docker volume for a fresh installation; preserve any old deployment data separately. Current-version upgrades retain the protected revision history, users and Tailscale state, with the backup and rollback safeguards described above.
+
+## Troubleshooting
+
+The gateway fails closed on purpose: a broken exit, a rejected configuration or an interrupted change shows up as `503`, a refusal or maintenance, never as traffic leaving the server's own address. Start with the logs.
+
+```bash
+docker compose logs --since 1h vpn-gateway cloudflared       # Docker
+sudo journalctl -u 'vpn-gateway*' --since '1 hour ago'       # bare metal
+```
+
+The controller writes one JSON line on stderr for each operational event. The lines contain only fixed names and error codes, never secrets, tokens or display names.
+
+| Event | Meaning |
+| --- | --- |
+| `{"event":"readiness","state":"maintenance","reason":"probe-failed",…}` | The 30-second watchdog's routed probe failed. Subscriptions answer `503` until a later probe passes. |
+| `{"event":"readiness","state":"maintenance","reason":"recovery-failed",…}` | Recovery could not restart and prove the data plane. |
+| `{"event":"readiness","state":"ready","reason":"recovered"}` | A later health check recovered and reopened subscriptions. |
+| `{"event":"transaction","outcome":"rejected",…}` | `sing-box check` (or reading the candidate) rejected a change. Nothing was activated. |
+| `{"event":"transaction","outcome":"rolled-back",…}` | A change failed its probe and both pointers were restored. |
+| `{"event":"transaction","outcome":"rollback-failed",…}` | The rollback could not be proven healthy. The gateway stays in maintenance. |
+| `{"event":"credential-retirement-deferred",…}` | An exit change committed, but scrubbing enrollment keys failed. The gateway stays in maintenance and the watchdog retries. |
+| `{"event":"audit-append-failed",…}` | A transaction completed but `audit.jsonl` could not be written. Check disk space and the file's ownership. |
+
+| Symptom | Likely cause and action |
+| --- | --- |
+| Subscriptions return `503`, the dashboard shows maintenance | An exit or its routed DNS is unreachable. Check the latest `readiness` event, confirm every Exit Node is online and approved in Tailscale, and remove a permanently failed additional exit from **Exit nodes**. |
+| A change fails and a `transaction` event shows `rejected` | `sing-box check` refused the rendered configuration. Nothing was activated, and `audit.jsonl` records the rejection. |
+| A change fails and a `transaction` event shows `rolled-back` | The new configuration did not pass the routed probe. The previous one is running again. Check the exits as for a `503`. |
+| "The gateway is busy applying other changes" | More than 16 changes were queued behind a slow transaction. Wait for it to finish, then retry. |
+| "This page was out of date" | The page was submitted from a second tab, after a refresh or with the back button. Reload and try again. The session is kept. |
+| New exits never appear in **Exit nodes** | The Tailscale API credential is missing or lacks device read access, or the device is not an approved exit node. |
+| The gateway container keeps restarting | Run `docker compose logs vpn-gateway`. "Another VPN gateway controller" means a second controller holds the volume. An unsupported-state message means the volume holds an older format, which is never converted. |
+| A portal sign-in lands on an Access prompt | The Access bypass was created as `/account/*`. Change it to `/account` (see the deployment guide). |
+| Usage totals restarted from zero | `usage.json` could not be loaded and was kept as `usage.json.rejected-<timestamp>`. See [Administration and subscriptions](#administration-and-subscriptions). |
 
 ## Verification
 

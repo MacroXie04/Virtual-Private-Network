@@ -55,6 +55,12 @@ export function sendGenericError(req, res, status = 500) {
 }
 
 /** Create a hardened HTTP/1 server with a promise-based lifecycle. */
+/** Connection-level failures keep their meaning instead of all reading as malformed. */
+const CLIENT_ERROR_STATUS = new Map([
+  ['ERR_HTTP_REQUEST_TIMEOUT', '408 Request Timeout'],
+  ['HPE_HEADER_OVERFLOW', '431 Request Header Fields Too Large'],
+]);
+
 export function createHttpService(handler, {
   host = '127.0.0.1',
   port = 0,
@@ -78,8 +84,9 @@ export function createHttpService(handler, {
   server.keepAliveTimeout = keepAliveTimeout;
   server.maxHeadersCount = 64;
   server.maxRequestsPerSocket = 100;
-  server.on('clientError', (_error, socket) => {
-    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  server.on('clientError', (error, socket) => {
+    const status = CLIENT_ERROR_STATUS.get(error?.code) ?? '400 Bad Request';
+    if (socket.writable) socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     else socket.destroy();
   });
   server.on('checkContinue', (req, res) => sendGenericError(req, res, 413));

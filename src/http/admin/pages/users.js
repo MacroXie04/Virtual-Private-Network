@@ -1,4 +1,4 @@
-import { escapeHtml, formatBytes, formatDate, safeId, mutationFields, credentialMutationFields, fieldError, hidden } from './document.js';
+import { escapeHtml, formatBytes, formatDate, safeId, mutationFields, credentialMutationFields, fieldError, hidden, invalidField } from './document.js';
 import { badge } from './layout.js';
 
 const STATUS_LABELS = { active: 'Active', disabled: 'Disabled', revoked: 'Revoked' };
@@ -78,7 +78,7 @@ function renderRenameZone(snapshot, id, name, message = null) {
 <form method="post" action="/users/${id}/rename" class="form-row" novalidate>
 ${mutationFields(snapshot)}
 <label class="field"><span>Display name</span>
-<input name="displayName" type="text" required maxlength="128" autocomplete="off" value="${name}" aria-describedby="rename-${id}-error"${invalid ? ' aria-invalid="true"' : ''}${mutationDisabled}>
+<input name="displayName" type="text" required maxlength="128" autocomplete="off" value="${name}"${invalidField(`rename-${id}-error`, invalid)}${mutationDisabled}>
 ${fieldError(`rename-${id}-error`, message ?? 'Enter a display name.')}
 </label>
 <button type="submit" class="btn btn-secondary"${mutationDisabled}>Save name</button>
@@ -93,7 +93,7 @@ function renderRevokeZone(snapshot, user, id, name, invalid = false) {
 <form method="post" action="/users/${id}/revoke" novalidate>
 ${mutationFields(snapshot)}
 <label class="field"><span>Type the display name &ldquo;${name}&rdquo; to confirm revocation</span>
-<input name="confirmName" type="text" required maxlength="128" autocomplete="off" aria-describedby="confirm-${id}-error"${invalid ? ' aria-invalid="true"' : ''}${mutationDisabled}>
+<input name="confirmName" type="text" required maxlength="128" autocomplete="off"${invalidField(`confirm-${id}-error`, invalid)}${mutationDisabled}>
 ${fieldError(`confirm-${id}-error`, 'Type the display name exactly as shown.')}
 </label>
 <p class="hint">Revocation is permanent; the user&rsquo;s subscription and all connections stop working immediately.</p>

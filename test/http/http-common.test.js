@@ -4,7 +4,7 @@ import net from 'node:net';
 import test from 'node:test';
 import { FixedWindowRateLimiter } from '../../src/http/shared/rate-limit.js';
 import { createHttpService, sendGenericError, sendResponse } from '../../src/http/shared/service.js';
-import { parseOriginForm } from '../../src/http/shared/input.js';
+import { MAX_HEADER_BYTES, parseCookies, parseOriginForm } from '../../src/http/shared/input.js';
 
 function request(address, { method = 'GET', path = '/', headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -114,7 +114,40 @@ test('malformed raw HTTP targets and headers return 4xx without terminating the 
   );
   assert.match(invalidHeader, /^HTTP\/1\.1 400 /u);
 
+  const oversized = await rawRequest(
+    address,
+    `GET / HTTP/1.1\r\nHost: gateway.test\r\nX-Fill: ${'a'.repeat(MAX_HEADER_BYTES + 1024)}\r\nConnection: close\r\n\r\n`,
+  );
+  assert.match(oversized, /^HTTP\/1\.1 431 /u);
+
   const healthy = await request(address, { headers: { host: 'gateway.test' } });
   assert.equal(healthy.status, 200);
   assert.equal(healthy.body.toString('utf8'), 'healthy\n');
+});
+
+test('cookie parsing ignores foreign cookies instead of discarding the whole header', () => {
+  const foreign = Array.from({ length: 64 }, (_, index) => `apex_${index}=value${index}`);
+  const header = [...foreign, '__Host-vpn_admin_session=own-session', 'bad value=x', 'dup=first', 'dup=second'].join('; ');
+  const cookies = parseCookies(header);
+  assert.equal(cookies['__Host-vpn_admin_session'], 'own-session');
+  assert.equal(cookies.apex_63, 'value63');
+  assert.equal(cookies.dup, 'first');
+  assert.equal(Object.hasOwn(cookies, 'bad value'), false);
+  assert.equal(Object.getPrototypeOf(cookies), null);
+  assert.deepEqual(parseCookies(`a=${'x'.repeat(MAX_HEADER_BYTES)}`), Object.create(null));
+  assert.deepEqual(parseCookies(undefined), Object.create(null));
+});
+
+test('peeking a rate limiter never inserts or spends a key', () => {
+  let now = 1_000;
+  const limiter = new FixedWindowRateLimiter({ limit: 2, windowMs: 60_000, maxEntries: 4, now: () => now });
+  assert.deepEqual(limiter.peek('unseen'), { allowed: true, retryAfter: 1 });
+  assert.equal(limiter.entries.size, 0);
+  limiter.take('known');
+  assert.equal(limiter.peek('known').allowed, true);
+  limiter.take('known');
+  assert.deepEqual(limiter.peek('known'), { allowed: false, retryAfter: 60 });
+  assert.equal(limiter.entries.get('known').count, 2);
+  now += 60_000;
+  assert.equal(limiter.peek('known').allowed, true);
 });

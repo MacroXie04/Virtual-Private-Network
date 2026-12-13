@@ -38,6 +38,14 @@ export function fieldError(id, message) {
   return `<span class="field-error" id="${escapeHtml(id)}">${escapeHtml(message)}</span>`;
 }
 
+/**
+ * Point an input at its message only while it is flagged: a description that
+ * is always referenced is read aloud on every focus even while CSS hides it.
+ */
+export function invalidField(errorId, flagged) {
+  return flagged ? ` aria-describedby="${escapeHtml(errorId)}" aria-invalid="true"` : '';
+}
+
 export function mutationFields(snapshot) {
   return `${hidden('csrf', snapshot.csrf)}${hidden('expectedRevision', snapshot.revision)}`;
 }

@@ -7,6 +7,7 @@ import {
   RUNTIME_FILE_MODE,
   SUBSCRIPTION_FILE_MODE,
   RepositoryError,
+  REVISION_FILE_MAX_BYTES,
 } from '../filesystem/policy.js';
 import { readNoFollow } from '../filesystem/files.js';
 import { parseJson, validateManifest, manifestRecord } from './manifest.js';
@@ -18,7 +19,7 @@ export async function assertSupportedRevisionSchema(repository, id) {
   let schemaVersion;
   try {
     const bytes = await readNoFollow(path.join(revisionPath, 'state.json'), {
-      maxBytes: 1024 * 1024,
+      maxBytes: REVISION_FILE_MAX_BYTES['state.json'],
       expectedMode: PRIVATE_FILE_MODE,
       expectedUid: repository.ownerUid,
       expectedGid: repository.ownerGid,
@@ -35,25 +36,25 @@ export async function assertSupportedRevisionSchema(repository, id) {
 export async function readRevision(repository, id) {
   const revisionPath = await repository.assertRevisionDirectory(id);
   const stateBytes = await readNoFollow(path.join(revisionPath, 'state.json'), {
-    maxBytes: 1024 * 1024,
+    maxBytes: REVISION_FILE_MAX_BYTES['state.json'],
     expectedMode: PRIVATE_FILE_MODE,
     expectedUid: repository.ownerUid,
     expectedGid: repository.ownerGid,
   });
   const configBytes = await readNoFollow(path.join(revisionPath, 'sing-box.json'), {
-    maxBytes: 4 * 1024 * 1024,
+    maxBytes: REVISION_FILE_MAX_BYTES['sing-box.json'],
     expectedMode: RUNTIME_FILE_MODE,
     expectedUid: repository.ownerUid,
     expectedGid: repository.runtimeGid ?? repository.ownerGid,
   });
   const viewBytes = await readNoFollow(path.join(revisionPath, 'subscription-view.json'), {
-    maxBytes: 1024 * 1024,
+    maxBytes: REVISION_FILE_MAX_BYTES['subscription-view.json'],
     expectedMode: SUBSCRIPTION_FILE_MODE,
     expectedUid: repository.ownerUid,
     expectedGid: repository.subscriptionGid ?? repository.ownerGid,
   });
   const manifestBytes = await readNoFollow(path.join(revisionPath, 'manifest.json'), {
-    maxBytes: 64 * 1024,
+    maxBytes: REVISION_FILE_MAX_BYTES['manifest.json'],
     expectedMode: PRIVATE_FILE_MODE,
     expectedUid: repository.ownerUid,
     expectedGid: repository.ownerGid,

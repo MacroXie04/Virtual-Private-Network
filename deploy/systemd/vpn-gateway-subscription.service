@@ -37,6 +37,16 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
+# Defence in depth for the internet-facing parsers. MemoryDenyWriteExecute
+# stays off: V8's JIT needs writable executable memory.
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+ProtectProc=invisible
+PrivateMounts=yes
+RemoveIPC=yes
+MemoryMax=512M
+TasksMax=128
 CapabilityBoundingSet=
 IPAddressDeny=any
 IPAddressAllow=localhost

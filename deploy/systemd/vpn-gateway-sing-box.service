@@ -41,6 +41,15 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+ProtectProc=invisible
+PrivateMounts=yes
+RemoveIPC=yes
+# Every published exit runs its own embedded Tailscale stack.
+MemoryMax=2G
+TasksMax=1024
 CapabilityBoundingSet=
 AmbientCapabilities=
 ReadOnlyPaths=/var/lib/vpn-gateway/runtime

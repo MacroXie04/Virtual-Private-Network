@@ -38,6 +38,12 @@ export function takeAccountBudget(controller, userId) {
   entry.count += 1;
 }
 
+/** A change the gateway itself failed to apply is not charged to the user. */
+export function refundAccountBudget(controller, userId) {
+  const entry = controller.accountBudget.get(userId);
+  if (entry && entry.count > 0) entry.count -= 1;
+}
+
 // A structurally valid record makes a sign-in for an unknown or passwordless
 // name pay one full derivation; an invalid record would return instantly and
 // reveal which display names exist.
@@ -57,6 +63,17 @@ function failureDelay(controller) {
 
 function unauthorized() {
   return new ControllerError('UNAUTHORIZED', 401);
+}
+
+/**
+ * A live session with an outdated CSRF token is a stale page (a second tab, a
+ * refresh, the back button), not a forgery that SameSite=Strict already
+ * blocks: the views keep the session and ask for a reload.
+ */
+export function staleOrUnauthorized(store, sessionId) {
+  return store.get(sessionId)
+    ? new ControllerError('CSRF_STALE', 409)
+    : new ControllerError('UNAUTHORIZED', 401);
 }
 
 function canSignIn(user) {
@@ -92,7 +109,13 @@ export async function accountLogin(controller, displayName, password) {
     await failureDelay(controller);
     throw unauthorized();
   }
-  return controller.queueMutation(() => {
+  // The derivation ran outside the mutation tail, so a reset, disable or
+  // revocation may have committed (and revoked sessions) since. Re-bind to the
+  // record that was actually verified before issuing anything.
+  return controller.queueMutation(async () => {
+    const current = await controller.state();
+    const live = current.state.users.find((entry) => entry.id === user.id) ?? null;
+    if (!canSignIn(live) || live.password.hash !== user.password.hash) throw unauthorized();
     capUserSessions(controller.accountSessions, user.id);
     return controller.accountSessions.issue(1, user.id);
   });
@@ -106,7 +129,7 @@ export function accountSession(controller, sessionId) {
 
 export function accountMutationSession(controller, sessionId, csrf) {
   const found = controller.accountSessions.verifyMutation(sessionId, csrf);
-  if (!found) throw new ControllerError('FORBIDDEN', 403);
+  if (!found) throw staleOrUnauthorized(controller.accountSessions, sessionId);
   return found;
 }
 

@@ -107,7 +107,9 @@ export async function fetchExitNodes(apiKey, {
     const data = await Promise.race([readBoundedJson(response, maxBytes), timedOut]);
     const devices = Array.isArray(data?.devices) ? data.devices : [];
 
-    return devices.slice(0, MAX_EXIT_NODES * 4).flatMap((device) => {
+    // Filter before truncating: in a large tailnet, approved exit nodes may sit
+    // anywhere in the list. The bounded body already bounds this loop.
+    return devices.flatMap((device) => {
       const advertised = Array.isArray(device?.advertisedRoutes) ? device.advertisedRoutes : [];
       const enabled = Array.isArray(device?.enabledRoutes) ? device.enabledRoutes : [];
       const hasApprovedDefault = advertised.some((route) => (

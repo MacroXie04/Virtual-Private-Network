@@ -59,7 +59,33 @@ docker compose exec -T vpn-gateway node /app/src/runtime/healthcheck.js
 docker inspect "$(docker compose ps -q vpn-gateway)" --format '{{json .NetworkSettings.Ports}}'
 ```
 
-The final inspection of the public deployment must show no published ports. Do not add `ports`, `expose`, or host networking to its base configuration. Back up the `vpn-data` volume before upgrades, and never run `docker compose down -v` unless permanent state deletion is intended.
+The final inspection of the public deployment must show no published ports. Do not add `ports`, `expose`, or host networking to its base configuration. Never run `docker compose down -v` unless permanent state deletion is intended.
+
+Both containers have memory ceilings, 2 GiB for the gateway and 512 MiB for cloudflared by default, so a leak or traffic spike cannot make the host's OOM killer stop unrelated processes. Each published exit runs its own embedded Tailscale stack, so raise `VPN_GATEWAY_MEMORY_LIMIT` in `.env` when publishing many exits. `CLOUDFLARED_MEMORY_LIMIT` sets the cloudflared limit.
+
+### Back up and restore the Docker volume
+
+The `vpn-data` volume holds the revision repository and both pointers, Tailscale node state, `usage.json` and the audit log. Copy it only while the gateway is stopped: a live copy can capture a half-written candidate or diverged pointers, and the gateway then refuses to start from it. The archive contains credentials, so keep it root-only.
+
+```bash
+sudo docker compose stop
+VOLUME="$(sudo docker volume ls -q --filter name=vpn-data)"
+sudo install -d -m 0700 /root/vpn-backups
+sudo docker run --rm --network none --user 0:0 --entrypoint tar \
+  -v "$VOLUME":/data:ro -v /root/vpn-backups:/backup vpn-gateway:local \
+  -C /data -czpf "/backup/vpn-data-$(date +%Y%m%d%H%M%S).tar.gz" .
+sudo ./deploy/docker/compose-up.sh
+```
+
+To restore, stop the gateway, take a fresh backup of the current volume as above, then replace the volume's whole contents with one archive. Never restore only pointers or selected revision files.
+
+```bash
+sudo docker compose stop
+sudo docker run --rm --network none --user 0:0 --entrypoint sh \
+  -v "$VOLUME":/data -v /root/vpn-backups:/backup:ro vpn-gateway:local \
+  -c 'find /data -mindepth 1 -delete && tar -C /data -xzpf /backup/vpn-data-YYYYMMDDHHMMSS.tar.gz'
+sudo ./deploy/docker/compose-up.sh
+```
 
 ## Local access without Cloudflare
 

@@ -83,7 +83,9 @@ export async function fixture({
   const accountSessions = createAccountSessions({
     randomBytes: (length) => Buffer.alloc(length, ++tokenIndex),
   });
+  const events = [];
   const controller = new GatewayController({
+    log: (event, fields = {}) => events.push({ event, ...fields }),
     repository,
     runtime,
     sessions,
@@ -97,7 +99,7 @@ export async function fixture({
     // not required for these behavioral assertions.
     nextUuid: () => UUIDS[uuidIndex++],
   };
-  return { controller, repository, runtime, dataDir, lifecycleOptions };
+  return { controller, repository, runtime, dataDir, lifecycleOptions, events };
 }
 
 export function request(id, op, fields = {}) {

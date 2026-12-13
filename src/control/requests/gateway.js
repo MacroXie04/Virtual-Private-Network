@@ -4,6 +4,24 @@ import { validatePublicBaseUrl } from '../../core/validation/ingress.js';
 import { selectExitNode } from '../../runtime/tailscale.js';
 import { ControllerError, exactObject, stringField } from './contract.js';
 import { nextState } from '../authority/state-views.js';
+import { errorCode } from '../events.js';
+
+/**
+ * The change itself has committed; credential retirement afterwards is a
+ * separate, retryable step. If it fails, stay fail-closed and let the
+ * watchdog's recovery retry it, but report the committed revision (and rotate
+ * CSRF) so an honest retry does not collide with STALE_REVISION.
+ */
+async function retireAfterCommit(controller, operation) {
+  try {
+    return await controller.retireBootstrapCredentials();
+  } catch (error) {
+    controller.ready = false;
+    await controller.setMaintenance(true).catch(() => {});
+    controller.log('credential-retirement-deferred', { operation, code: errorCode(error) });
+    return controller.repository.readCurrent();
+  }
+}
 
 /** Mutate the published ingress/exit settings after session and revision checks. */
 export async function mutateGateway(controller, request, { current, authorized }) {
@@ -34,7 +52,7 @@ export async function mutateGateway(controller, request, { current, authorized }
     // Several exits may be down together. Persist each removal while
     // remaining in maintenance, so another failed route can be removed.
     const committed = result.routedReady
-      ? await controller.retireBootstrapCredentials()
+      ? await retireAfterCommit(controller, 'exit.remove')
       : await controller.repository.readCurrent();
     return { revision: committed.state.revision, csrf: controller.commitMutationSession(authorized) };
   }
@@ -81,7 +99,7 @@ export async function mutateGateway(controller, request, { current, authorized }
         },
       }, controller.timestamp());
       await controller.transact(changed, { operation: 'exit.add', publishReady: false });
-      const committed = await controller.retireBootstrapCredentials();
+      const committed = await retireAfterCommit(controller, 'exit.add');
       return { revision: committed.state.revision, csrf: controller.commitMutationSession(authorized) };
     }
     const timestamp = controller.timestamp();
@@ -95,7 +113,7 @@ export async function mutateGateway(controller, request, { current, authorized }
       // interrupted even though this candidate itself has no secrets.
       publishReady: false,
     });
-    const committed = await controller.retireBootstrapCredentials();
+    const committed = await retireAfterCommit(controller, 'exit.select');
     return {
       revision: committed.state.revision,
       exitNode: selected,

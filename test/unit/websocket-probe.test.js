@@ -51,3 +51,23 @@ test('WebSocket probe rejects an incorrect path input and a non-upgrade response
     randomBytesImpl: () => Buffer.alloc(16, 7),
   }), /did not become ready/u);
 });
+
+test('WebSocket probe gives up at an absolute deadline even while bytes keep trickling in', async () => {
+  const socket = new FakeSocket();
+  let trickle;
+  socket.write = () => {
+    // Never complete the header block, but keep the socket from going idle.
+    trickle = setInterval(() => socket.emit('data', Buffer.from('X')), 2);
+  };
+  socket.destroy = () => clearInterval(trickle);
+  queueMicrotask(() => socket.emit('connect'));
+  const started = Date.now();
+  await assert.rejects(probeWebSocketUpgrade({
+    connectPort: 8443,
+    authority: 'vpn.example.com',
+    path: `/${'A'.repeat(43)}`,
+    connect: () => socket,
+    timeoutMs: 40,
+  }), /did not become ready/u);
+  assert.ok(Date.now() - started < 1_000);
+});

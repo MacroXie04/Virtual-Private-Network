@@ -131,6 +131,8 @@ jobs:
           sudo "$(command -v node)" --test \
             --test-reporter=tap \
             test/integration/source-layout-upgrade.test.js \
+            test/integration/installer-supported-state.test.js \
+            test/integration/exit-credential-upgrade.test.js \
             | tee "$RUNNER_TEMP/root-source-layout.tap"
           grep -Ex '# tests [1-9][0-9]*' "$RUNNER_TEMP/root-source-layout.tap"
           grep -Ex '# pass [1-9][0-9]*' "$RUNNER_TEMP/root-source-layout.tap"

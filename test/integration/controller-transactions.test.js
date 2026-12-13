@@ -111,6 +111,29 @@ test('a rejected candidate is audited and removed before any pointer changes', a
   await assertMarkerMissing(dataDir);
 });
 
+test('an unreadable candidate configuration is rejected without leaving maintenance behind', async () => {
+  const { controller, repository, dataDir, events } = await fixture();
+  await controller.recover();
+  // The configuration check passes, then the file the restart hint compares disappears.
+  controller.validateConfig = async (file) => { await unlink(file); };
+  controller.appendAudit = async () => { throw new Error('simulated audit failure'); };
+  const session = controller.sessions.issue();
+  await assert.rejects(controller.dispatch(request('unreadable-candidate', 'user.create', {
+    sessionId: session.sessionId,
+    csrf: session.csrf,
+    expectedRevision: 0,
+    displayName: 'Unreadable candidate',
+  })), (error) => error.code === 'CANDIDATE_REJECTED' && error.status === 503);
+  assert.equal((await repository.readCurrent()).state.revision, 0);
+  assert.equal((await repository.listRevisions()).length, 1);
+  assert.equal(controller.ready, true);
+  await assertMarkerMissing(dataDir);
+  assert.deepEqual(events, [
+    { event: 'audit-append-failed', operation: 'user.create' },
+    { event: 'transaction', operation: 'user.create', outcome: 'rejected' },
+  ]);
+});
+
 test('runtime-pointer activation failure restores authority and clears maintenance', async () => {
   const { controller, repository, dataDir } = await fixture();
   await controller.recover();
@@ -209,4 +232,29 @@ test('controller audit history rotates to a bounded previous file', async () => 
   const event = JSON.parse((await readFile(auditPath, 'utf8')).trim());
   assert.equal(event.operation, 'test.rotation');
   assert.equal(event.outcome, 'committed');
+});
+
+test('queued view mutations are bounded while health checks always queue', async () => {
+  const { controller } = await fixture();
+  await controller.recover();
+  const { MAX_PENDING_MUTATIONS } = await import('../../src/control/authority/controller.js');
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const held = [controller.queueMutation(() => gate, { bounded: true })];
+  for (let index = 1; index < MAX_PENDING_MUTATIONS; index += 1) {
+    held.push(controller.queueMutation(async () => index, { bounded: true }));
+  }
+  const session = controller.sessions.issue();
+  await assert.rejects(controller.dispatch(request('busy-create', 'user.create', {
+    sessionId: session.sessionId, csrf: session.csrf, expectedRevision: 0, displayName: 'Busy',
+  })), (error) => error.code === 'BUSY' && error.status === 503);
+  const health = controller.dispatch(request('health-while-busy', 'health.status'));
+  release();
+  await Promise.all(held);
+  assert.equal((await health).status, 'ok');
+  assert.equal(controller.pendingMutations, 0);
+  const created = await controller.dispatch(request('after-busy', 'user.create', {
+    sessionId: session.sessionId, csrf: session.csrf, expectedRevision: 0, displayName: 'After busy',
+  }));
+  assert.equal(created.revision, 1);
 });
