@@ -8,6 +8,10 @@ import { snapshot } from './state-views.js';
 import { setMaintenance, assertOuterTransactionCommitted, appendAudit } from './operational-files.js';
 import { recover, retireBootstrapCredentials, transact } from './runtime-transactions.js';
 import { dispatch } from '../requests/dispatch.js';
+import { writeEvent } from '../events.js';
+
+/** Fewer than the control socket's 32 connections, so reads and health checks always find a slot. */
+export const MAX_PENDING_MUTATIONS = 16;
 
 /** Own the serialized authority; domain operations receive this context explicitly. */
 export class GatewayController {
@@ -26,6 +30,7 @@ export class GatewayController {
     now = () => new Date(),
     loginFailureDelayMs = 150,
     setLoginTimeout = setTimeout,
+    log = writeEvent,
   }) {
     if (!repository || !runtime || typeof validateConfig !== 'function') {
       throw new TypeError('repository, runtime, and validateConfig are required');
@@ -51,9 +56,12 @@ export class GatewayController {
     this.now = now;
     this.loginFailureDelayMs = loginFailureDelayMs;
     this.setLoginTimeout = setLoginTimeout;
+    if (typeof log !== 'function') throw new TypeError('log must be a function');
+    this.log = log;
     this.accountBudget = new Map();
     this.ready = false;
     this.mutationTail = Promise.resolve();
+    this.pendingMutations = 0;
     this.loginTail = Promise.resolve();
     this.maintenancePath = path.join(dataDir, 'maintenance');
     this.outerTransactionPaths = [
@@ -92,8 +100,17 @@ export class GatewayController {
     return this.queueMutation(() => this.sampleUsage());
   }
 
-  queueMutation(callback) {
-    const run = this.mutationTail.then(callback, callback);
+  /**
+   * Requests from the HTTP views pass `bounded`: once enough mutations already
+   * wait, they are refused instead of each holding a control-socket slot for
+   * the length of a slow transaction. Health checks and usage are never bounded.
+   */
+  queueMutation(callback, { bounded = false } = {}) {
+    if (bounded && this.pendingMutations >= MAX_PENDING_MUTATIONS) {
+      return Promise.reject(new ControllerError('BUSY', 503));
+    }
+    this.pendingMutations += 1;
+    const run = this.mutationTail.then(callback, callback).finally(() => { this.pendingMutations -= 1; });
     this.mutationTail = run.catch(() => {});
     return run;
   }

@@ -52,7 +52,7 @@ export async function dispatchAccount(controller, request) {
     const { current, user } = await boundSession(controller, stringField(request.sessionId, SESSION_ID));
     return { format, body: renderClientSubscription(current.state, user.id, format) };
   }
-  return controller.queueMutation(() => mutateAccount(controller, request));
+  return controller.queueMutation(() => mutateAccount(controller, request), { bounded: true });
 }
 
 async function mutateAccount(controller, request) {

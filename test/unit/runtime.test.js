@@ -171,6 +171,34 @@ test('supervised restart never spawns a replacement before the old child exits',
   assert.equal(children.length, 2);
 });
 
+test('a child that survives SIGKILL still reports its eventual exit', async () => {
+  const children = [];
+  const spawn = () => {
+    const child = new EventEmitter();
+    child.exitCode = null;
+    child.signalCode = null;
+    child.kill = () => true;
+    children.push(child);
+    return child;
+  };
+  const unexpected = [];
+  const runtime = new SupervisedSingBoxRuntime({
+    configPath: '/data/runtime/sing-box.json',
+    health: {},
+    spawn,
+    probe: async () => true,
+    onUnexpectedExit: (error) => unexpected.push(error.message),
+    stopTimeoutMs: 1,
+    killTimeoutMs: 1,
+  });
+  await runtime.start();
+  await assert.rejects(runtime.restart(), /did not exit after SIGKILL/u);
+  assert.equal(children.length, 1);
+  children[0].exitCode = 137;
+  children[0].emit('exit', 137, null);
+  assert.deepEqual(unexpected, ['sing-box exited unexpectedly (137)']);
+});
+
 test('systemd adapter uses only the fixed unit', async () => {
   const calls = [];
   const runtime = new SystemdSingBoxRuntime({

@@ -5,6 +5,13 @@ import { assertSupportedDataDirectory } from '../../state/bootstrap/recovery.js'
 import { ControllerError } from '../requests/contract.js';
 import { hasEnrollmentCredentials, nextState } from './state-views.js';
 
+/** The audit trail is non-fatal, but a failure to write it must be visible. */
+function audit(controller, record) {
+  return controller.appendAudit(record).catch(() => {
+    controller.log('audit-append-failed', { operation: record.operation });
+  });
+}
+
 /** Counters restart with sing-box, so fold the final deltas before every restart. */
 async function restartRuntime(controller) {
   await controller.sampleUsage?.();
@@ -99,27 +106,30 @@ export async function transact(controller, candidateState, {
     await controller.setMaintenance(true);
   }
   const candidate = await controller.repository.createRevision(candidateState, { operation });
+  let mustRestart;
   try {
     await controller.validateConfig(path.join(candidate.path, 'sing-box.json'));
+    // The restart hint holds only while the rendered data plane is unchanged; a
+    // revision inherited from an older release may differ (for example by gaining
+    // the stats block), and sing-box must then run what the runtime pointer names.
+    // Both reads stay inside this guard so a failure removes the candidate.
+    const [previousConfig, candidateConfig] = await Promise.all([
+      readFile(path.join(previous.path, 'sing-box.json')),
+      readFile(path.join(candidate.path, 'sing-box.json')),
+    ]);
+    mustRestart = restart || !previousConfig.equals(candidateConfig);
     await controller.setMaintenance(true);
   } catch {
     await controller.repository.removeRevision?.(candidate.id).catch(() => {});
-    await controller.appendAudit({
+    await audit(controller, {
       operation,
       revision: previous.state.revision,
       userId,
       outcome: 'rejected',
-    }).catch(() => {});
+    });
+    controller.log('transaction', { operation, outcome: 'rejected' });
     throw new ControllerError('CANDIDATE_REJECTED', 503);
   }
-  // The restart hint holds only while the rendered data plane is unchanged; a
-  // revision inherited from an older release may differ (for example by gaining
-  // the stats block), and sing-box must then run what the runtime pointer names.
-  const [previousConfig, candidateConfig] = await Promise.all([
-    readFile(path.join(previous.path, 'sing-box.json')),
-    readFile(path.join(candidate.path, 'sing-box.json')),
-  ]);
-  const mustRestart = restart || !previousConfig.equals(candidateConfig);
   controller.ready = false;
   try {
     await controller.repository.activateRuntime(candidate.id);
@@ -139,7 +149,8 @@ export async function transact(controller, candidateState, {
     } else {
       controller.ready = false;
     }
-    await controller.appendAudit({ operation, revision: candidateState.revision, userId }).catch(() => {});
+    await audit(controller, { operation, revision: candidateState.revision, userId });
+    if (!routedReady) controller.log('readiness', { state: 'maintenance', reason: 'exit-removed-unready' });
     return { ...candidate, routedReady };
   } catch {
     let rollbackHealthy = false;
@@ -162,12 +173,9 @@ export async function transact(controller, candidateState, {
     }
     controller.ready = rollbackHealthy && publishReady;
     await controller.repository.removeRevision?.(candidate.id).catch(() => {});
-    await controller.appendAudit({
-      operation,
-      revision: previous.state.revision,
-      userId,
-      outcome: rollbackHealthy ? 'rolled-back' : 'rollback-failed',
-    }).catch(() => {});
+    const outcome = rollbackHealthy ? 'rolled-back' : 'rollback-failed';
+    await audit(controller, { operation, revision: previous.state.revision, userId, outcome });
+    controller.log('transaction', { operation, outcome, ready: controller.ready });
     throw new ControllerError(rollbackHealthy ? 'ROLLED_BACK' : 'ROLLBACK_FAILED', 503);
   }
 }

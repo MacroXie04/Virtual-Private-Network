@@ -4,6 +4,7 @@ import { ControllerError, exactObject, stringField, operationError } from './con
 import { hasEnrollmentCredentials } from '../authority/state-views.js';
 import { dispatchMutation } from './mutations.js';
 import { dispatchAccount } from './accounts.js';
+import { errorCode } from '../events.js';
 
 export async function dispatch(controller, request) {
   try {
@@ -20,22 +21,29 @@ export async function dispatch(controller, request) {
           || runtimeId !== current.id
           || hasEnrollmentCredentials(current.state)
         ) {
+          const wasReady = controller.ready;
           try {
             current = await controller.recover();
-          } catch {
+          } catch (error) {
             controller.ready = false;
             await controller.setMaintenance(true).catch(() => {});
+            controller.log('readiness', { state: 'maintenance', reason: 'recovery-failed', code: errorCode(error) });
             throw new ControllerError('RUNTIME_UNAVAILABLE', 503);
           }
+          if (!wasReady) controller.log('readiness', { state: 'ready', reason: 'recovered' });
           return { status: 'ok', revision: current.state.revision };
         }
         try {
           await controller.runtime.probe({ timeoutMs: 3_000, attemptTimeoutMs: 2_500, intervalMs: 100 });
-        } catch {
+        } catch (error) {
           controller.ready = false;
           await controller.setMaintenance(true).catch(() => {});
+          controller.log('readiness', { state: 'maintenance', reason: 'probe-failed', code: errorCode(error) });
           throw new ControllerError('RUNTIME_UNAVAILABLE', 503);
         }
+        // Ready and proven: a marker left behind by an interrupted step must not
+        // keep subscriptions closed while every probe passes.
+        await controller.setMaintenance(false);
         return { status: 'ok', revision: current.state.revision };
       });
     }
@@ -63,7 +71,7 @@ export async function dispatch(controller, request) {
     // The end-user realm never enters the administrator replay or session path.
     if (op.startsWith('account.')) return await dispatchAccount(controller, request);
 
-    return await controller.queueMutation(() => dispatchMutation(controller, request));
+    return await controller.queueMutation(() => dispatchMutation(controller, request), { bounded: true });
   } catch (error) {
     throw operationError(error);
   }

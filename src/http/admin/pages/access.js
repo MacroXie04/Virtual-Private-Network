@@ -9,6 +9,7 @@ const CONTROLLER_ERROR_MESSAGES = new Map([
   ['EXIT_DIRECTORY_REQUIRED', 'Configure the Tailscale API credential to load the exit-node directory'],
   ['EXIT_DIRECTORY_UNAVAILABLE', 'The exit-node directory is unavailable; check the Tailscale API credential and network access'],
   ['RATE_LIMITED', 'Too many changes in a short time; try again later'],
+  ['BUSY', 'The gateway is busy applying other changes; try again in a moment'],
 ]);
 
 export function renderLoginPage({ csrf, error = false, missingSecret = false } = {}) {

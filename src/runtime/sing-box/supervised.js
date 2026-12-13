@@ -80,8 +80,14 @@ export class SupervisedSingBoxRuntime {
     const child = this.child;
     this.stopping = true;
     if (child && child.exitCode === null) child.kill('SIGTERM');
-    await waitForExit(child, this.stopTimeoutMs, this.killTimeoutMs);
-    if (this.child === child) this.child = null;
+    try {
+      await waitForExit(child, this.stopTimeoutMs, this.killTimeoutMs);
+      if (this.child === child) this.child = null;
+    } finally {
+      // A child that survived SIGKILL is still supervised: when it finally
+      // exits, that exit must be reported instead of silently swallowed.
+      this.stopping = false;
+    }
   }
 
   async restart() {

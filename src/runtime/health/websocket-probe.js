@@ -47,9 +47,14 @@ export function probeWebSocketUpgrade({
     let settled = false;
     let received = Buffer.alloc(0);
     const socket = connect({ host: connectHost, port });
+    // An absolute deadline: the socket's idle timeout alone would let an origin
+    // that trickles bytes hold this attempt past the shared readiness deadline.
+    const deadline = setTimeout(() => finish(new Error('deadline')), timeoutMs);
+    deadline.unref?.();
     const finish = (error) => {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       socket.destroy();
       if (error) reject(new Error('local VLESS WebSocket origin did not become ready'));
       else resolve(true);
