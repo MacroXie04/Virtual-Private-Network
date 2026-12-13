@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { verifyAdminPassword } from '../../core/identity/credentials.js';
 import { ControllerSessions } from './sessions.js';
-import { adminLogin, createAccountSessions } from './accounts.js';
+import { adminLogin, createAccountSessions, staleOrUnauthorized } from './accounts.js';
 import { fetchExitNodes } from '../../runtime/tailscale.js';
 import { ControllerError, stringField, revisionField } from '../requests/contract.js';
 import { snapshot } from './state-views.js';
@@ -141,7 +141,7 @@ export class GatewayController {
 
   mutationSession(sessionId, csrf) {
     const found = this.sessions.verifyMutation(sessionId, csrf);
-    if (!found) throw new ControllerError('FORBIDDEN', 403);
+    if (!found) throw staleOrUnauthorized(this.sessions, sessionId);
     return found;
   }
 

@@ -275,6 +275,19 @@ test('cookies set on the parent domain by sibling hosts cannot hide the portal s
   assert.equal(response.status, 200);
 });
 
+test('a stale page asks for a reload instead of signing the user out', async (t) => {
+  const { address } = await portal(t, {
+    control: { accountRotateToken: async () => { throw new ControlError('CSRF_STALE', 409); } },
+  });
+  const stale = await request(address, '/account/rotate-token', {
+    method: 'POST', headers: postHeaders, body: encoded({ csrf: 'account-csrf' }),
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.headers['set-cookie'], undefined);
+  assert.match(stale.body, /This page was out of date; reload it and try again/u);
+  assert.match(stale.body, /href="\/account"/u);
+});
+
 test('account pages escape hostile values and contain no executable content', () => {
   const login = renderAccountLoginPage({ csrf: 'csrf-token', displayName: '<img src=x onerror=alert(1)>', error: true, missingName: true });
   assert.doesNotMatch(login, /<script|<img\s/iu);

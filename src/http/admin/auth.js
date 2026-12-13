@@ -98,7 +98,11 @@ export function createAdminAccess({ publicHostname, localHttpOrigin, control, gl
         exactForm(form, ['csrf', 'secret']);
         const csrf = valueOnce(form, 'csrf', { min: 32, max: 128 });
         const expectedCsrf = parseCookies(req.headers.cookie)[loginCsrfCookie];
-        if (!secretEqual(csrf, expectedCsrf)) throw new HttpError(403);
+        if (!secretEqual(csrf, expectedCsrf)) {
+          // Usually a second tab or an old page: offer a fresh form, not a dead end.
+          failLogin(req, res, 403, { expired: true });
+          return;
+        }
         const secret = valueOnce(form, 'secret', { min: 0, max: 4096 });
         if (secret === '') {
           failLogin(req, res, 400, { missingSecret: true });

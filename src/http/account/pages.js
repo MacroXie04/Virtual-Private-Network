@@ -1,13 +1,13 @@
-import { document, escapeHtml, fieldError, hidden } from '../admin/pages/document.js';
+import { document, escapeHtml, fieldError, hidden, invalidField } from '../admin/pages/document.js';
 import { authShell, brandMark, readinessBadge } from '../admin/pages/layout.js';
 
 /** End-user sign-in: display name and password, one generic failure message. */
 export function renderAccountLoginPage({
-  csrf, displayName = '', error = false, missingName = false, missingPassword = false,
+  csrf, displayName = '', error = false, expired = false, missingName = false, missingPassword = false,
 } = {}) {
   const notice = error
     ? '<p class="alert" role="alert">Sign-in failed. Check your display name and password.</p>'
-    : '';
+    : expired ? '<p class="alert" role="alert">This sign-in page had expired. Please sign in again.</p>' : '';
   return document('Sign in · VPN Gateway', authShell(`
 <section class="card auth-card" aria-labelledby="account-login-title">
 <h1 id="account-login-title" class="brand">${brandMark(28)}<span>VPN Gateway</span></h1>
@@ -16,11 +16,11 @@ ${notice}
 <form method="post" action="/account/login" novalidate>
 ${hidden('csrf', csrf)}
 <label class="field"><span>Display name</span>
-<input name="displayName" type="text" required maxlength="128" autocomplete="username" autofocus placeholder="Display name" value="${escapeHtml(displayName)}" aria-describedby="account-name-error"${missingName ? ' aria-invalid="true"' : ''}>
+<input name="displayName" type="text" required maxlength="128" autocomplete="username" autofocus placeholder="Display name" value="${escapeHtml(displayName)}"${invalidField(`account-name-error`, missingName)}>
 ${fieldError('account-name-error', 'Enter your display name.')}
 </label>
 <label class="field"><span>Password</span>
-<input name="password" type="password" required maxlength="1024" autocomplete="current-password" placeholder="Password" aria-describedby="account-password-error"${missingPassword ? ' aria-invalid="true"' : ''}>
+<input name="password" type="password" required maxlength="1024" autocomplete="current-password" placeholder="Password"${invalidField(`account-password-error`, missingPassword)}>
 ${fieldError('account-password-error', 'Enter your password.')}
 </label>
 <button type="submit" class="btn btn-primary btn-block">Sign in</button>

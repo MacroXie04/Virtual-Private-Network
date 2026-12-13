@@ -85,6 +85,16 @@ test('admin server enforces Host, Origin, login CSRF, session cookie, and mutati
   assert.equal(nullOrigin.status, 403);
   assert.equal(calls.length, 0);
 
+  const expired = await request(address, '/login', {
+    method: 'POST',
+    headers: { origin: 'https://admin.test', cookie: csrfCookie, 'content-type': 'application/x-www-form-urlencoded' },
+    body: encoded({ csrf: 'y'.repeat(43), secret: 'admin-secret' }),
+  });
+  assert.equal(expired.status, 403);
+  assert.match(expired.body, /This sign-in page had expired/u);
+  assert.notEqual(cookieValue(expired.headers['set-cookie'], '__Host-vpn_admin_login_csrf'), csrfCookie);
+  assert.equal(calls.length, 0);
+
   const login = await request(address, '/login', {
     method: 'POST',
     headers: {

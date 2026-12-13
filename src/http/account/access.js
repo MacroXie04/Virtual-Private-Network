@@ -61,7 +61,11 @@ export function createAccountArea({
       const form = await readForm(req, { maxBytes: 16 * 1024, timeoutMs: 5_000 });
       exactForm(form, ['csrf', 'displayName', 'password']);
       const csrf = valueOnce(form, 'csrf', { min: 32, max: 128 });
-      if (!secretEqual(csrf, parseCookies(req.headers.cookie)[loginCsrfCookie])) throw new HttpError(403);
+      if (!secretEqual(csrf, parseCookies(req.headers.cookie)[loginCsrfCookie])) {
+        // Usually a second tab or an old page: offer a fresh form, not a dead end.
+        showLogin(req, res, 403, { expired: true });
+        return;
+      }
       displayName = valueOnce(form, 'displayName', { min: 0, max: 128 }).trim();
       const password = valueOnce(form, 'password', { min: 0, max: 1024 });
       if (displayName === '' || password === '') {

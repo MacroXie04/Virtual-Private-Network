@@ -9,6 +9,7 @@ import {
   commitAccountMutation,
   revokeAccountSessions,
   takeAccountBudget,
+  refundAccountBudget,
 } from '../authority/accounts.js';
 import { accountSnapshot, credentialResult } from '../authority/state-views.js';
 import { ControllerError, exactObject, stringField } from './contract.js';
@@ -55,6 +56,16 @@ export async function dispatchAccount(controller, request) {
   return controller.queueMutation(() => mutateAccount(controller, request), { bounded: true });
 }
 
+/** Wrong passwords stay charged (they bound guessing); a failed transaction does not. */
+async function transactAccount(controller, userId, state, options) {
+  try {
+    await controller.transact(state, options);
+  } catch (error) {
+    refundAccountBudget(controller, userId);
+    throw error;
+  }
+}
+
 async function mutateAccount(controller, request) {
   const op = request.op;
   const sessionId = stringField(request.sessionId, SESSION_ID);
@@ -78,7 +89,7 @@ async function mutateAccount(controller, request) {
     exactObject(request, ['id', 'op', 'sessionId', 'csrf']);
     const changed = rotateSubscriptionToken(current.state, user.id, mutationOptions);
     // Only the subscription credential moves; the UUID stays, so the data plane keeps running.
-    await controller.transact(changed.state, { operation: 'account.rotate-token', userId: user.id, restart: false });
+    await transactAccount(controller, user.id, changed.state, { operation: 'account.rotate-token', userId: user.id, restart: false });
     const nextCsrf = commitAccountMutation(controller, authorized);
     return credentialResult(changed.state, changed.user, changed.token, nextCsrf);
   }
@@ -93,7 +104,7 @@ async function mutateAccount(controller, request) {
     if (newPassword === currentPassword) throw new ControllerError('PASSWORD_UNCHANGED', 400);
     const record = await createAdminScryptRecord(newPassword);
     const changed = setUserPassword(current.state, user.id, record, mutationOptions);
-    await controller.transact(changed.state, { operation: 'account.password', userId: user.id, restart: false });
+    await transactAccount(controller, user.id, changed.state, { operation: 'account.password', userId: user.id, restart: false });
     // Other devices sign in again with the new password; this session keeps working.
     revokeAccountSessions(controller, user.id, authorized.key);
     return { csrf: commitAccountMutation(controller, authorized) };

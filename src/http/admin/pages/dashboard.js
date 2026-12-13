@@ -1,4 +1,4 @@
-import { document, credentialMutationFields, fieldError } from './document.js';
+import { document, credentialMutationFields, fieldError, invalidField } from './document.js';
 import { adminShell } from './layout.js';
 import { renderOverview } from './overview.js';
 import { renderCredentialsCard, renderUser } from './users.js';
@@ -11,7 +11,7 @@ function renderCreateUserCard(snapshot, { createError = null } = {}) {
 <form method="post" action="/users" class="form-row" novalidate>
 ${credentialMutationFields(snapshot)}
 <label class="field"><span>Display name</span>
-<input name="displayName" type="text" required maxlength="128" autocomplete="off" aria-describedby="display-name-error"${createError ? ' aria-invalid="true"' : ''}${mutationDisabled}>
+<input name="displayName" type="text" required maxlength="128" autocomplete="off"${invalidField(`display-name-error`, createError)}${mutationDisabled}>
 ${fieldError('display-name-error', createError ?? 'Enter a display name.')}
 </label>
 <button type="submit" class="btn btn-primary"${mutationDisabled}>Create user</button>

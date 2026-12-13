@@ -62,7 +62,13 @@ test('account sign-in owns its cookies and never spends administrator limits or 
   const { origin: _dropped, ...withoutOrigin } = headers;
   assert.equal((await request(address, '/account/login', { method: 'POST', headers: withoutOrigin, body: valid })).status, 403);
   assert.equal((await post(valid, { host: 'evil.test' })).status, 403);
-  assert.equal((await post(encoded({ csrf: 'x'.repeat(43), displayName: 'Alice', password: PASSWORD }))).status, 403);
+  const expired = await post(encoded({ csrf: 'x'.repeat(43), displayName: 'Alice', password: PASSWORD }));
+  assert.equal(expired.status, 403);
+  assert.match(expired.body, /This sign-in page had expired/u);
+  assert.match(expired.body, /<form method="post" action="\/account\/login"/u);
+  assert.ok(cookieValue(expired.headers['set-cookie'], '__Host-vpn_account_login_csrf'));
+  // Unflagged fields reference no hidden error text.
+  assert.doesNotMatch(page.body, /aria-describedby/u);
   assert.equal((await post(`${valid}&userId=alice`)).status, 400);
   const missingName = await post(encoded({ csrf, displayName: '', password: PASSWORD }));
   assert.equal(missingName.status, 400);

@@ -189,7 +189,8 @@ test('exit mutations require the existing administrator session, CSRF, and revis
   const f = await setup(t);
   const fields = { id: 'unauthorized-exit', op: 'exit.add', deviceId: tokyo.deviceId,
     sessionId: f.session.sessionId, csrf: f.session.csrf, expectedRevision: f.state.revision };
-  await assert.rejects(f.controller.dispatch({ ...fields, csrf: 'wrong' }), { code: 'FORBIDDEN' });
+  await assert.rejects(f.controller.dispatch({ ...fields, csrf: 'wrong' }), { code: 'CSRF_STALE', status: 409 });
+  await assert.rejects(f.controller.dispatch({ ...fields, sessionId: 'unknown-session-value-long' }), { code: 'UNAUTHORIZED', status: 401 });
   await assert.rejects(f.controller.dispatch({ ...fields, expectedRevision: 0 }), { code: 'STALE_REVISION' });
   await assert.rejects(f.controller.dispatch({ ...fields, address: '100.64.0.99' }), { code: 'INVALID' });
   assert.equal(f.keyReads(), 0);

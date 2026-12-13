@@ -1,4 +1,4 @@
-import { document, escapeHtml, fieldError, formatBytes, formatDate, hidden } from '../admin/pages/document.js';
+import { document, escapeHtml, fieldError, formatBytes, formatDate, hidden, invalidField } from '../admin/pages/document.js';
 import { accountShell } from './pages.js';
 
 function secretRows(rows) {
@@ -83,7 +83,7 @@ function passwordCard(snapshot, passwordError) {
   const disabled = snapshot.ready === false ? ' disabled' : '';
   const [flagged, message] = Array.isArray(passwordError) ? passwordError : [null, null];
   const input = (name, label, autocomplete, fallback) => `<label class="field"><span>${label}</span>
-<input name="${name}" type="password" required${autocomplete === 'new-password' ? ' minlength="12"' : ''} maxlength="1024" autocomplete="${autocomplete}" aria-describedby="${name}-error"${flagged === name ? ' aria-invalid="true"' : ''}${disabled}>
+<input name="${name}" type="password" required${autocomplete === 'new-password' ? ' minlength="12"' : ''} maxlength="1024" autocomplete="${autocomplete}"${invalidField(`${name}-error`, flagged === name)}${disabled}>
 ${fieldError(`${name}-error`, flagged === name ? String(message) : fallback)}
 </label>`;
   return `<section class="card" aria-labelledby="password-title">
