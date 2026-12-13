@@ -119,11 +119,14 @@ export function createAccountArea({
         redirect(req, res, LOGIN_PATH);
         return;
       }
-      // The per-session budget is keyed by the presented cookie's digest, so it can be
-      // spent before the controller round trip and shield the socket from a flood.
-      const rate = accountRateLimiter.take(sessionRateKey(sessionId));
-      if (!rate.allowed) {
-        tooManyRequests(req, res, rate);
+      // Only a verified session earns an entry in the bounded per-session table, so
+      // a flood of made-up cookies cannot fill it and push real sessions into the
+      // shared overflow bucket. A session that has spent its window is still
+      // refused before the controller round trip.
+      const rateKey = sessionRateKey(sessionId);
+      const spent = accountRateLimiter.peek(rateKey);
+      if (!spent.allowed) {
+        tooManyRequests(req, res, spent);
         return;
       }
       try {
@@ -131,6 +134,11 @@ export function createAccountArea({
       } catch (error) {
         if (!allowUnauthenticated(req, res)) return;
         sendAccountError(req, res, error);
+        return;
+      }
+      const rate = accountRateLimiter.take(rateKey);
+      if (!rate.allowed) {
+        tooManyRequests(req, res, rate);
         return;
       }
       await routes(req, res, url, sessionId);

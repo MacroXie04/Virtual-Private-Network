@@ -52,15 +52,36 @@ export class UsageTracker {
     this.users = new Map();
     this.counters = new Map();
     this.chain = Promise.resolve();
+    this.frozen = false;
   }
 
   async load() {
     if (await safeLstat(this.path) === null) return false;
-    const bytes = await readNoFollow(this.path, { maxBytes: MAX_USAGE_BYTES, expectedMode: 0o600 });
-    const parsed = parseUsageFile(bytes);
+    let parsed;
+    try {
+      parsed = parseUsageFile(await readNoFollow(this.path, { maxBytes: MAX_USAGE_BYTES, expectedMode: 0o600 }));
+    } catch (error) {
+      await this.setAside();
+      throw error;
+    }
     this.users = parsed.users;
     this.counters = parsed.counters;
     return true;
+  }
+
+  /**
+   * An unreadable history (wrong mode after a restore, a stray hard link, one
+   * bad record) is moved aside for an operator instead of being replaced by
+   * empty totals on the next sample. If even that fails, stop persisting.
+   */
+  async setAside() {
+    const stamp = this.now().toISOString().replace(/[^0-9TZ]/gu, '');
+    try {
+      await rename(this.path, `${this.path}.rejected-${stamp}`);
+      await syncDirectory(path.dirname(this.path));
+    } catch {
+      this.frozen = true;
+    }
   }
 
   /** Forget the last counter values; the next sample starts from zero again. */
@@ -107,6 +128,7 @@ export class UsageTracker {
   }
 
   async persist() {
+    if (this.frozen) return;
     const temporary = `${this.path}.tmp`;
     await unlink(temporary).catch((error) => {
       if (!isMissing(error)) throw error;

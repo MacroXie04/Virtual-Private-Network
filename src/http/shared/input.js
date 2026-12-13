@@ -111,12 +111,16 @@ export async function readForm(req, options) {
   return new URLSearchParams(text);
 }
 
-export function parseCookies(header, { maxCookies = 32 } = {}) {
+/**
+ * Parse a bounded Cookie header. The byte cap bounds the work; the number of
+ * pairs is deliberately not capped, because cookies that sibling hosts set on
+ * the parent domain arrive here too and must not be able to hide this site's
+ * own cookies. The first occurrence of a name wins.
+ */
+export function parseCookies(header) {
   const cookies = Object.create(null);
   if (typeof header !== 'string' || header.length > MAX_HEADER_BYTES) return cookies;
-  const pieces = header.split(';');
-  if (pieces.length > maxCookies) return cookies;
-  for (const piece of pieces) {
+  for (const piece of header.split(';')) {
     const index = piece.indexOf('=');
     if (index < 1) continue;
     const name = piece.slice(0, index).trim();

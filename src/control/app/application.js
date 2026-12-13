@@ -90,7 +90,7 @@ export async function createControllerApplication({
     }));
   const usageTracker = usage ?? new UsageTracker({ path: path.join(dataDir, 'usage.json') });
   await usageTracker.load().catch(() => {
-    process.stderr.write('VPN gateway usage history could not be loaded; totals restart from zero.\n');
+    process.stderr.write('VPN gateway usage history could not be loaded; the file was preserved (normally as usage.json.rejected-*) and totals restart from zero.\n');
   });
   const authority = controller ?? new GatewayController({
     repository: repo,

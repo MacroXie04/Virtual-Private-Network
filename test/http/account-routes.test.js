@@ -235,6 +235,46 @@ test('sign-out is never budgeted and always clears the cookie while other mutati
   assert.deepEqual(calls.at(-1), ['accountLogout', SESSION, 'account-csrf']);
 });
 
+test('made-up session cookies cannot fill the per-session table or exhaust a real session', async (t) => {
+  let checks = 0;
+  const accountRateLimiter = new FixedWindowRateLimiter({ limit: 2, windowMs: 60_000, maxEntries: 2, now: () => 1_000 });
+  const { address } = await portal(t, {
+    limiters: { accountRateLimiter },
+    control: {
+      accountCheck: async (sessionId) => {
+        checks += 1;
+        if (sessionId !== SESSION) throw new ControlError('UNAUTHORIZED', 401);
+      },
+    },
+  });
+  for (let index = 0; index < 6; index += 1) {
+    const forged = await request(address, '/account', {
+      headers: { cookie: `__Host-vpn_account_session=forged-session-value-${index}-long` },
+    });
+    assert.equal(forged.status, 303);
+  }
+  assert.equal(accountRateLimiter.entries.size, 0);
+  assert.equal(accountRateLimiter.overflow.count, 0);
+
+  assert.equal((await request(address, '/account', { headers })).status, 200);
+  assert.equal((await request(address, '/account', { headers })).status, 200);
+  assert.equal(accountRateLimiter.entries.size, 1);
+  const before = checks;
+  const limited = await request(address, '/account', { headers });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers['retry-after'], '60');
+  assert.equal(checks, before, 'a spent session is refused before the controller round trip');
+});
+
+test('cookies set on the parent domain by sibling hosts cannot hide the portal session', async (t) => {
+  const { address } = await portal(t);
+  const apex = Array.from({ length: 40 }, (_, index) => `sibling_${index}=v${index}`).join('; ');
+  const response = await request(address, '/account', {
+    headers: { cookie: `${apex}; __Host-vpn_account_session=${SESSION}` },
+  });
+  assert.equal(response.status, 200);
+});
+
 test('account pages escape hostile values and contain no executable content', () => {
   const login = renderAccountLoginPage({ csrf: 'csrf-token', displayName: '<img src=x onerror=alert(1)>', error: true, missingName: true });
   assert.doesNotMatch(login, /<script|<img\s/iu);

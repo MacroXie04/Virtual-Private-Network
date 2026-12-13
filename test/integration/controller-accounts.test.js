@@ -282,6 +282,47 @@ test('administrator resets, disabling, revocation and UUID rotation end portal s
   })), 'USER_NOT_FOUND', 404);
 });
 
+test('a sign-in verified before a reset or disable commits receives no session', async () => {
+  const { controller } = await fixture();
+  await controller.recover();
+  controller.loginFailureDelayMs = 1;
+  const admin = await administrator(controller);
+  const alice = await createUser(controller, admin, 'Alice', 0);
+  const verify = controller.verifyPassword;
+  // Hold the derivation open so the administrator change commits in between.
+  async function raceSignIn(id, change) {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let entered;
+    const started = new Promise((resolve) => { entered = resolve; });
+    controller.verifyPassword = async (...args) => {
+      const verified = await verify(...args);
+      entered();
+      await gate;
+      return verified;
+    };
+    const pending = signIn(controller, 'Alice', alice.rawPassword, id);
+    await started;
+    const result = await change();
+    release();
+    controller.verifyPassword = verify;
+    await rejects(pending, 'UNAUTHORIZED', 401);
+    return result;
+  }
+
+  const reset = await raceSignIn('race-reset', () => controller.dispatch(request('reset', 'user.resetPassword', {
+    sessionId: admin.sessionId, csrf: alice.csrf, expectedRevision: 1, userId: alice.user.id,
+  })));
+  assert.equal(controller.accountSessions.sessions.size, 0);
+  await rejects(signIn(controller, 'Alice', alice.rawPassword, 'stale'), 'UNAUTHORIZED', 401);
+  alice.rawPassword = reset.rawPassword;
+
+  await raceSignIn('race-disable', () => controller.dispatch(request('disable', 'user.setStatus', {
+    sessionId: admin.sessionId, csrf: reset.csrf, expectedRevision: 2, userId: alice.user.id, status: 'disabled',
+  })));
+  assert.equal(controller.accountSessions.sessions.size, 0);
+});
+
 test('account mutations respect readiness and roll back without touching sessions', async () => {
   const { controller, runtime, repository } = await fixture();
   await controller.recover();

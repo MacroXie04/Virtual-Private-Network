@@ -92,7 +92,13 @@ export async function accountLogin(controller, displayName, password) {
     await failureDelay(controller);
     throw unauthorized();
   }
-  return controller.queueMutation(() => {
+  // The derivation ran outside the mutation tail, so a reset, disable or
+  // revocation may have committed (and revoked sessions) since. Re-bind to the
+  // record that was actually verified before issuing anything.
+  return controller.queueMutation(async () => {
+    const current = await controller.state();
+    const live = current.state.users.find((entry) => entry.id === user.id) ?? null;
+    if (!canSignIn(live) || live.password.hash !== user.password.hash) throw unauthorized();
     capUserSessions(controller.accountSessions, user.id);
     return controller.accountSessions.issue(1, user.id);
   });
