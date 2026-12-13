@@ -27,7 +27,7 @@ There is no JavaScript linter or formatter. CI runs `npm run check:structure` be
 **Environment caveats**, both of which cause tests to pass locally and fail in CI:
 
 - `engines` pins `node >=24.20.0 <25`; this machine runs v25. The suite mostly works, but Node 24.20.0 is what CI and production use.
-- Tests asserting Linux ownership and service/deployment behavior self-skip off Linux or off root (`test/unit/repository.test.js`, `test/integration/source-layout-upgrade.test.js`, `installer-supported-state.test.js`, `exit-credential-upgrade.test.js`). A green macOS run proves nothing about them. CI runs them again under `sudo`.
+- Tests asserting Linux ownership and service/deployment behavior self-skip off Linux or off root (`test/unit/repository.test.js`, `test/integration/source-layout-upgrade.test.js`, `installer-supported-state.test.js`, `exit-credential-upgrade.test.js`). A green macOS run proves nothing about them. CI runs all four again under `sudo` and asserts none skipped.
 
 ## Architecture
 
@@ -47,7 +47,7 @@ One root controller process supervises everything. `src/control/controller-serve
 
 There are two session realms, both in the controller: `controller.sessions` (administrator, issued by `auth.login`) and `controller.accountSessions` (end users, issued by `account.login`, 60 min idle / 24 h absolute / 512 max). They are separate `ControllerSessions` instances, so an id from one is a plain miss in the other. `src/control/authority/accounts.js` owns both sign-ins (one scrypt derivation per attempt — a dummy record for unknown names — and the failure delay outside the login tail) and the account realm helpers; `account.*` operations resolve the acting user from the session subject; `account.check` is an in-memory gate, and every data-bearing operation re-checks that the user still exists, is active and has a password before acting. Sessions end eagerly on disable, revoke, UUID rotation, admin password reset and (other devices) self password change.
 
-The transport is a bounded **one-request-per-connection NDJSON Unix socket** (`src/control/socket/server.js`, `protocol.js`). Filesystem permissions on the socket *are* the authentication boundary; there is no in-band transport auth. Errors returned across it are flattened to a code/status pair with a generic message, so never expect detail to survive the hop.
+The transport is a bounded **one-request-per-connection NDJSON Unix socket** (`src/control/socket/server.js`, `protocol.js`). Filesystem permissions on the socket *are* the authentication boundary; there is no in-band transport auth. Errors returned across it are flattened to a code/status pair with a generic message, so never expect detail to survive the hop. A live session presenting an outdated CSRF token gets `CSRF_STALE` (409), which the views render as "reload and try again" without clearing the cookie; an unknown session gets `UNAUTHORIZED`. View mutations queue with `{ bounded: true }` and are refused with `BUSY` (503) once `MAX_PENDING_MUTATIONS` (16) wait, so they cannot hold every control-socket slot; health checks and usage sampling stay unbounded.
 
 Request handling is layered: `src/control/requests/dispatch.js` separates reads from writes and routes `account.*` to `accounts.js`; `mutations.js` applies replay-idempotency, CSRF and revision checks before delegating to `users.js` or `gateway.js` in the same directory. `contract.js` owns request validation, replay fingerprints and operation errors. Account mutations carry no `expectedRevision` and no replay id: re-running a lost `account.rotateToken` or `user.resetPassword` simply issues a fresh secret, so neither retries transport.
 
@@ -70,7 +70,7 @@ They diverge only inside a transaction. `runtime` moves first, `current` last.
 4. `activateRuntime(candidate)` → restart sing-box → **probe the routed data path**
 5. `activateCurrent(candidate)` → `setMaintenance(false)`
 
-Any failure rolls both pointers back, restarts, re-probes, removes the candidate, and appends an audit record with `rolled-back` or `rollback-failed`. Publication is never re-opened unless a probe passed.
+Any failure rolls both pointers back, restarts, re-probes, removes the candidate, and appends an audit record with `rolled-back` or `rollback-failed`. Publication is never re-opened unless a probe passed. Operational state changes (readiness, transaction outcomes, failed audit appends, deferred credential retirement) are also written as fixed-vocabulary JSON lines on stderr through `controller.log` (`src/control/events.js`); pass only names and error codes, never secrets or display names.
 
 The `$DATA_DIR/maintenance` marker file is the fail-closed switch. `src/http/subscription/application.js` checks it **before and after** loading the projection, because a transaction can swap `current` mid-request. A 30s watchdog in `src/control/app/lifecycle.js` re-probes and drops into maintenance on failure. There is deliberately no fallback egress: a broken exit means `503`, never traffic out the gateway's own IP.
 

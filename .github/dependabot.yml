@@ -21,7 +21,39 @@ updates:
       time: '09:30'
       timezone: Asia/Shanghai
     open-pull-requests-limit: 5
+    ignore:
+      # engines pins node >=24.20.0 <25; a major base-image bump is a deliberate change.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
     groups:
       container-bases:
         patterns:
           - '*'
+
+  # These modules exist to pin patched transitive dependencies of the pinned
+  # sing-box release; sing-box itself moves only with a deliberate pin update.
+  - package-ecosystem: gomod
+    directory: /deploy/docker/sing-box
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:00'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: github.com/sagernet/sing-box
+    groups:
+      sing-box-transitive:
+        patterns:
+          - '*'
+
+  # cloudflared's own module graph at the pinned release: security updates
+  # only (a limit of 0 disables routine version updates).
+  - package-ecosystem: gomod
+    directory: /deploy/docker/cloudflared
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:30'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 0

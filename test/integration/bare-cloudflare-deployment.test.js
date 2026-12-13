@@ -89,6 +89,18 @@ test('bare Cloudflare deployment is pinned, credential-backed, and loopback-only
     assert.match(unit, /^CapabilityBoundingSet=$/mu);
     assert.match(unit, /^IPAddressDeny=any$/mu);
     assert.match(unit, /^IPAddressAllow=localhost$/mu);
+    assert.doesNotMatch(unit, /^MemoryDenyWriteExecute=/mu);
+  }
+  for (const unit of [subscription, admin, singBox]) {
+    assert.match(unit, /^SystemCallFilter=@system-service$/mu);
+    assert.match(unit, /^SystemCallFilter=~@privileged$/mu);
+    assert.match(unit, /^SystemCallErrorNumber=EPERM$/mu);
+    assert.match(unit, /^ProtectProc=invisible$/mu);
+    assert.match(unit, /^RemoveIPC=yes$/mu);
+  }
+  for (const unit of [controller, subscription, admin, singBox]) {
+    assert.match(unit, /^MemoryMax=\d+[MG]$/mu);
+    assert.match(unit, /^TasksMax=\d+$/mu);
   }
   assert.match(singBox, /^CapabilityBoundingSet=$/mu);
   assert.match(singBox, /^AmbientCapabilities=$/mu);

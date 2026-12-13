@@ -20,6 +20,11 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 128
+    # A memory ceiling keeps a leak or traffic spike from invoking the host's OOM
+    # killer against unrelated processes. Every published exit runs its own
+    # embedded Tailscale stack, so raise this for many exits.
+    mem_limit: ${VPN_GATEWAY_MEMORY_LIMIT:-2g}
+    memswap_limit: ${VPN_GATEWAY_MEMORY_LIMIT:-2g}
     stop_grace_period: 330s
     environment:
       NODE_ENV: production
@@ -104,6 +109,8 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 64
+    mem_limit: ${CLOUDFLARED_MEMORY_LIMIT:-512m}
+    memswap_limit: ${CLOUDFLARED_MEMORY_LIMIT:-512m}
     stop_grace_period: 45s
     network_mode: "service:vpn-gateway"
     depends_on:

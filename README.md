@@ -22,6 +22,7 @@ The original default exit remains available, with up to 15 additional published 
 - Two distinct public DNS names, for example `vpn.example.com` for VPN traffic and `admin.example.com` for the administration and subscription site. Existing deployments may retain a separate subscription hostname for previously issued URLs.
 - An independent operator-controlled public hostname for the routed TCP 443 health probe. It must not be any Tunnel hostname.
 - An approved Tailscale Exit Node, a one-time tagged Tailscale auth-key file, and a Tailnet policy that permits Internet/Exit-Node use but denies peers, services, and subnet routes.
+- A `linux/amd64` host. CI builds, scans and tests only amd64 images; other architectures may build but are untested.
 - Docker Compose, or Debian/Ubuntu with systemd 247+, Node.js `>=24.20.0 <25`, sing-box exactly `1.13.21` with `with_tailscale`, `with_utls`, and `with_v2ray_api`, and cloudflared exactly `2026.8.3` installed at `/usr/bin/cloudflared`.
 
 Keep every secret outside this repository in a real, root-owned, singly linked file with mode `0400` or `0600`. Never put a Tailscale key or Cloudflare token value in `.env`, a command argument, a unit override, manually edited application state, or logs. `.env` contains paths to secret files, not their contents. The controller uses enrollment keys in protected candidate revisions only until enrollment and routed health checks succeed, then removes them from revisions.
