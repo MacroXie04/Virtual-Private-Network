@@ -214,3 +214,15 @@ test('systemd adapter uses only the fixed unit', async () => {
   assert.equal(calls[0].options.timeout, 45_000);
   assert.deepEqual(calls[1].args, ['is-active', '--quiet', 'vpn-gateway-sing-box.service']);
 });
+
+test('readiness fails at once on invalid probe input instead of retrying until the deadline', async () => {
+  let attempts = 0;
+  let waits = 0;
+  await assert.rejects(waitForDataPath({ websocket: {} }, {
+    websocketProbe: () => { attempts += 1; throw new TypeError('WebSocket probe must use IPv4 loopback'); },
+    wait: async () => { waits += 1; },
+    timeoutMs: 60_000,
+  }), TypeError);
+  assert.equal(attempts, 1);
+  assert.equal(waits, 0);
+});

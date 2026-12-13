@@ -33,7 +33,8 @@ test('usage folds counter deltas, detects restarts and persists per-user totals'
   assert.deepEqual(tracker.forUser('alice'), { uplinkBytes: 150, downlinkBytes: 50, updatedAt: clock.at });
 
   // A restart the controller knows about: counters begin again from zero.
-  tracker.markRestarted();
+  await tracker.markRestarted();
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).counters, {});
   counters = [counter('alice', 'uplink', 20), counter('alice', 'downlink', 5)];
   await tracker.sample();
   assert.deepEqual(tracker.forUser('alice'), { uplinkBytes: 170, downlinkBytes: 55, updatedAt: clock.at });
@@ -126,4 +127,33 @@ test('usage persistence stops when an unreadable file cannot be moved aside', { 
   assert.equal(await tracker.sample(), true);
   assert.equal(await readFile(file, 'utf8'), history);
   assert.deepEqual(await readdir(directory), ['usage.json']);
+});
+
+test('usage forgets users that left state and never writes an unloadable history', async (t) => {
+  const file = await scratch(t);
+  let known = new Set(['alice', 'bob']);
+  let counters = [counter('alice', 'uplink', 10), counter('bob', 'uplink', 20)];
+  const tracker = new UsageTracker({ path: file, query: async () => counters, knownUsers: async () => known });
+  await tracker.sample();
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(file, 'utf8')).users).sort(), ['alice', 'bob']);
+  known = new Set(['alice']);
+  counters = [counter('alice', 'uplink', 10)];
+  await tracker.sample();
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(file, 'utf8')).users), ['alice']);
+  assert.equal(tracker.forUser('bob'), null);
+
+  // A failing lookup prunes nothing.
+  const lenient = new UsageTracker({ path: file, query: async () => [], knownUsers: async () => { throw new Error('state unavailable'); } });
+  await lenient.load();
+  assert.equal(await lenient.prune(), false);
+  assert.ok(lenient.forUser('alice'));
+
+  const huge = new UsageTracker({ path: file, query: async () => [] });
+  await huge.load();
+  for (let index = 0; index < 40_000; index += 1) {
+    huge.users.set(`user-${index}-${'x'.repeat(40)}`, { uplinkBytes: 1, downlinkBytes: 1, updatedAt: '2026-01-01T00:00:00.000Z' });
+  }
+  const before = await readFile(file, 'utf8');
+  await assert.rejects(huge.persist(), /exceeds its size limit/u);
+  assert.equal(await readFile(file, 'utf8'), before);
 });

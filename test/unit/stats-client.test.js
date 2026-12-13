@@ -47,6 +47,10 @@ test('protobuf helpers round-trip varints, strings, booleans and int64 values', 
   assert.equal(int64FromVarint(2n ** 40n), 2 ** 40);
   assert.throws(() => int64FromVarint(1n << 63n), RangeError);
   assert.throws(() => decodeFields(Buffer.from([0x0a, 0x05, 0x61])), /truncated/u);
+  // Ten-byte varints may set only bit 63 in their final byte.
+  const ones = Array(9).fill(0xff);
+  assert.equal(decodeFields(Buffer.from([0x08, ...ones, 0x01]))[0].value, 2n ** 64n - 1n);
+  assert.throws(() => decodeFields(Buffer.from([0x08, ...ones, 0x02])), /exceeds 64 bits/u);
   assert.throws(() => decodeFields(Buffer.from([0x0b])), /unsupported wire type/u);
   const fixed = Buffer.concat([Buffer.from([0x09]), Buffer.alloc(8, 1), Buffer.from([0x15]), Buffer.alloc(4, 2)]);
   assert.deepEqual(decodeFields(fixed).map((field) => [field.wireType, field.value.length]), [[1, 8], [5, 4]]);

@@ -114,6 +114,12 @@ test('malformed raw HTTP targets and headers return 4xx without terminating the 
   );
   assert.match(invalidHeader, /^HTTP\/1\.1 400 /u);
 
+  const oversized = await rawRequest(
+    address,
+    `GET / HTTP/1.1\r\nHost: gateway.test\r\nX-Fill: ${'a'.repeat(MAX_HEADER_BYTES + 1024)}\r\nConnection: close\r\n\r\n`,
+  );
+  assert.match(oversized, /^HTTP\/1\.1 431 /u);
+
   const healthy = await request(address, { headers: { host: 'gateway.test' } });
   assert.equal(healthy.status, 200);
   assert.equal(healthy.body.toString('utf8'), 'healthy\n');

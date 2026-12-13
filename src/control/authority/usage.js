@@ -43,9 +43,11 @@ function parseUsageFile(bytes) {
  * alongside them so a controller restart neither double counts nor loses data.
  */
 export class UsageTracker {
-  constructor({ path: filePath, query = queryTrafficCounters, now = () => new Date() } = {}) {
+  constructor({ path: filePath, query = queryTrafficCounters, now = () => new Date(), knownUsers = null } = {}) {
     if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new TypeError('usage path must be absolute');
     if (typeof query !== 'function' || typeof now !== 'function') throw new TypeError('usage query and clock must be functions');
+    if (knownUsers !== null && typeof knownUsers !== 'function') throw new TypeError('knownUsers must be a function');
+    this.knownUsers = knownUsers;
     this.path = filePath;
     this.query = query;
     this.now = now;
@@ -84,9 +86,37 @@ export class UsageTracker {
     }
   }
 
-  /** Forget the last counter values; the next sample starts from zero again. */
+  /**
+   * Forget the last counter values; the next sample starts from zero again.
+   * Persist that too, so a controller that dies before its next sample does
+   * not reload pre-restart counters and undercount the new ones.
+   */
   markRestarted() {
-    this.counters.clear();
+    const run = async () => {
+      if (this.counters.size === 0) return;
+      this.counters.clear();
+      await this.persist().catch(() => {});
+    };
+    // Serialized with sampling so two writers never share the temporary file.
+    const result = this.chain.then(run, run);
+    this.chain = result.catch(() => {});
+    return result;
+  }
+
+  /** Users that have left state (compacted tombstones) no longer keep totals. */
+  async prune() {
+    if (this.knownUsers === null) return false;
+    let known;
+    try {
+      known = await this.knownUsers();
+    } catch {
+      return false;
+    }
+    let removed = false;
+    for (const id of this.users.keys()) {
+      if (!known.has(id)) removed = this.users.delete(id) || removed;
+    }
+    return removed;
   }
 
   forUser(userId) {
@@ -123,7 +153,8 @@ export class UsageTracker {
     const countersChanged = observed.size !== this.counters.size
       || [...observed].some(([name, value]) => this.counters.get(name) !== value);
     this.counters = observed;
-    if (changed || countersChanged) await this.persist();
+    const pruned = await this.prune();
+    if (changed || countersChanged || pruned) await this.persist();
     return changed;
   }
 
@@ -138,6 +169,8 @@ export class UsageTracker {
       users: Object.fromEntries(this.users),
       counters: Object.fromEntries(this.counters),
     }, null, 2)}\n`, 'utf8');
+    // Never write a history that the next load would refuse.
+    if (payload.length > MAX_USAGE_BYTES) throw new RangeError('usage history exceeds its size limit');
     await writeExclusive(temporary, payload, 0o600, SERVICE_UID, PRIVATE_GID);
     await rename(temporary, this.path);
     await syncDirectory(path.dirname(this.path));

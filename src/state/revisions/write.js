@@ -11,6 +11,7 @@ import {
   PRIVATE_FILE_MODE,
   RUNTIME_FILE_MODE,
   SUBSCRIPTION_FILE_MODE,
+  REVISION_FILE_MAX_BYTES,
   RepositoryError,
 } from '../filesystem/policy.js';
 import { safeLstat, syncDirectory, ensureOwnedDirectory, writeExclusive } from '../filesystem/files.js';
@@ -48,6 +49,14 @@ export async function createRevision(repository, value, { operation = 'update' }
   const finalPath = repository.revisionPath(id);
   if (await safeLstat(finalPath) !== null) {
     throw new RepositoryError('REVISION_EXISTS', 'immutable revision already exists');
+  }
+  for (const [name, bytes] of [
+    ['state.json', stateBytes], ['sing-box.json', configBytes],
+    ['subscription-view.json', viewBytes], ['manifest.json', manifestBytes],
+  ]) {
+    if (bytes.length > REVISION_FILE_MAX_BYTES[name]) {
+      throw new RepositoryError('REVISION_QUOTA', `${name} would exceed its read limit`);
+    }
   }
   const incomingBytes = [stateBytes, configBytes, viewBytes, manifestBytes]
     .reduce((sum, bytes) => sum + bytes.length, 0);

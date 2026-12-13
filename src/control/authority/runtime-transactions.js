@@ -16,7 +16,7 @@ function audit(controller, record) {
 async function restartRuntime(controller) {
   await controller.sampleUsage?.();
   await controller.runtime.restart();
-  controller.usage?.markRestarted();
+  await controller.usage?.markRestarted();
 }
 
 export async function recover(controller) {

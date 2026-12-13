@@ -40,6 +40,8 @@ function readVarint(buffer, offset) {
     if (position >= buffer.length) throw new RangeError('truncated varint');
     const byte = buffer[position];
     position += 1;
+    // The tenth byte may carry only bit 63; anything more is wider than 64 bits.
+    if (shift === 63n && byte > 1) throw new RangeError('varint exceeds 64 bits');
     result |= BigInt(byte & 0x7f) << shift;
     if ((byte & 0x80) === 0) break;
     shift += 7n;
