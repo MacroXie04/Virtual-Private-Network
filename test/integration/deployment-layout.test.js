@@ -39,7 +39,7 @@ test('container pins supported runtimes and Compose exposes origins only through
   assert.match(singBoxModule, /^\s*github\.com\/sagernet\/sing-box v1\.13\.21$/mu);
   assert.match(dockerfile, /go build -mod=readonly/u);
   assert.match(dockerfile, /github\.com\/sagernet\/sing-box\/cmd\/sing-box/u);
-  assert.match(dockerfile, /libcrypto3=3\.5\.8-r0 libssl3=3\.5\.8-r0/u);
+  assert.match(dockerfile, /libcrypto3=3\.5\.10-r0 libssl3=3\.5\.10-r0/u);
   assert.match(dockerfile, /ADD --checksum=sha256:9f58bff01604cb1b14008fef14dceb14d836a49225e45c6c2e37de3be3e707f0/u);
   assert.match(dockerfile, /npm install --global --offline --ignore-scripts/u);
   assert.match(dockerfile, /-tags "with_gvisor,with_utls,with_tailscale,with_v2ray_api"/u);
